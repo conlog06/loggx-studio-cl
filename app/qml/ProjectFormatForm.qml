@@ -80,6 +80,14 @@ ColumnLayout {
             Button { text: qsTr("OK"); onClicked: app.setProjectFormat(wBox.value, hBox.value, app.projectFpsNum, app.projectFpsDen) }
         }
 
+        Label { text: qsTr("Bildausschnitt") }
+        ComboBox {
+            id: reframeMode
+            Layout.fillWidth: true
+            model: [qsTr("Füllen – Motiv folgen (Rand wird abgeschnitten)"), qsTr("Ausgewogen – etwas Zoom, Hintergrund unscharf"),
+                    qsTr("Alles zeigen – nichts abgeschnitten, Hintergrund unscharf")]
+            currentIndex: 2
+        }
         Label { text: qsTr("Auto-Reframe") }
         RowLayout {
             spacing: 6
@@ -100,7 +108,7 @@ ColumnLayout {
                 enabled: !app.working
                 onClicked: {
                     const s = reframeBox.model[reframeBox.currentIndex]
-                    app.autoReframe(s.w, s.h, false)
+                    app.autoReframe(s.w, s.h, false, reframeMode.currentIndex)
                 }
                 ToolTip.text: qsTr("Stellt das Projekt auf das Format um und schwenkt bei jedem Videoclip mit dem Motiv mit (Zoom + Keyframes, rückgängig machbar)")
                 ToolTip.visible: hovered

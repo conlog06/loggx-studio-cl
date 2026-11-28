@@ -89,7 +89,7 @@ std::vector<double> smoothPath(const std::vector<double>& raw, double deadZone) 
 }  // namespace
 
 ReframeResult autoReframe(const Project& project, const std::string& clipId, int targetW, int targetH,
-                          const std::function<bool(double)>& progress) {
+                          const std::function<bool(double)>& progress, double fill) {
     ReframeResult r;
     const Clip* clip = project.findClip(clipId);
     const MediaAsset* asset = clip ? project.findAsset(clip->assetId) : nullptr;
@@ -100,8 +100,11 @@ ReframeResult autoReframe(const Project& project, const std::string& clipId, int
     // Grundgröße (eingepasst) und Zoom, damit das Ziel ganz gefüllt ist
     const double fit = std::min(static_cast<double>(targetW) / asset->width, static_cast<double>(targetH) / asset->height);
     const double baseW = asset->width * fit, baseH = asset->height * fit;
-    r.scale = std::max(targetW / baseW, targetH / baseH);
-    const double maxX = (baseW * r.scale / targetW - 1.0) / 2.0, maxY = (baseH * r.scale / targetH - 1.0) / 2.0;
+    r.fillScale = std::max(targetW / baseW, targetH / baseH);
+    r.scale = std::pow(r.fillScale, std::clamp(fill, 0.0, 1.0));
+    // Spielraum zum Schwenken: nur so weit, dass kein leerer Rand entsteht
+    const double maxX = std::max(0.0, (baseW * r.scale / targetW - 1.0) / 2.0), maxY = std::max(0.0, (baseH * r.scale / targetH - 1.0) / 2.0);
+    if (maxX < 1e-4 && maxY < 1e-4) return r;   // ganzes Bild sichtbar: nichts zu schwenken
 
     // Den Clip allein in Quellformat (klein) rendern, ohne Transformation
     auto solo = std::make_shared<Project>(project);
@@ -163,6 +166,56 @@ ReframeResult autoReframe(const Project& project, const std::string& clipId, int
     thin(r.x);
     thin(r.y);
     return r;
+}
+
+void applyReframe(Project& p, const std::string& id, const ReframeResult& r) {
+    Clip* c = p.findClip(id);
+    if (!c) return;
+    c->keys.erase("scale");
+    c->scale = r.scale;
+    c->keys.erase("x");
+    c->keys.erase("y");
+    c->x = c->y = 0;
+    if (!r.x.empty()) c->keys["x"] = r.x;
+    if (!r.y.empty()) c->keys["y"] = r.y;
+    // Alten Reframe-Hintergrund dieses Clips entfernen
+    for (Track& t : p.tracks)
+        t.clips.erase(std::remove_if(t.clips.begin(), t.clips.end(), [&](const Clip& b) { return b.bgOf == id; }), t.clips.end());
+    c = p.findClip(id);
+    if (!c || r.scale >= r.fillScale - 1e-3) return;
+    Clip bg = *c;
+    bg.id = "c" + std::to_string(p.nextId++);
+    bg.bgOf = id;
+    bg.keys.clear();
+    bg.x = bg.y = bg.rotation = 0;
+    bg.scale = r.fillScale * 1.08;   // etwas größer: keine hellen Kanten durch die Unschärfe
+    bg.mask = Mask{};
+    bg.fx.blur = 0.05;
+    bg.fx.aiCutout = false;
+    bg.color.exposure -= 0.5;
+    bg.audioOff = true;
+    bg.opacity = 1.0;
+    bg.multicam.clear();
+    bg.angle = -1;
+    bg.transition = TransitionType::None;
+    std::size_t ti = 0;
+    for (; ti < p.tracks.size(); ++ti)
+        if (std::any_of(p.tracks[ti].clips.begin(), p.tracks[ti].clips.end(), [&](const Clip& x) { return x.id == id; })) break;
+    auto fits = [&](const Track& t) {
+        return t.kind == TrackKind::Video &&
+               std::none_of(t.clips.begin(), t.clips.end(), [&](const Clip& x) { return x.start < bg.end() && bg.start < x.end(); });
+    };
+    Track* target = nullptr;
+    if (ti + 1 < p.tracks.size() && p.tracks[ti + 1].name == "Hintergrund" && fits(p.tracks[ti + 1])) target = &p.tracks[ti + 1];
+    if (!target) {
+        Track nt;
+        nt.id = "t" + std::to_string(p.nextId++);
+        nt.name = "Hintergrund";
+        nt.kind = TrackKind::Video;
+        target = &*p.tracks.insert(p.tracks.begin() + static_cast<std::ptrdiff_t>(std::min(ti + 1, p.tracks.size())), nt);
+    }
+    auto pos = std::upper_bound(target->clips.begin(), target->clips.end(), bg.start, [](TimeUs t, const Clip& x) { return t < x.start; });
+    target->clips.insert(pos, bg);
 }
 
 }  // namespace loggx

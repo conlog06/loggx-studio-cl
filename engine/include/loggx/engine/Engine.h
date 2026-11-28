@@ -77,14 +77,21 @@ MaskTrackResult trackMask(const Project& project, const std::string& clipId, Tim
 
 // Auto-Reframe: Zoom (scale) und Keyframes für x/y, damit der Clip ein Ziel
 // im anderen Seitenverhältnis füllt und das Motiv im Bild bleibt.
+// fill: 1 = Ziel ganz füllen (Rand wird abgeschnitten), 0 = ganzes Bild zeigen
+// (nichts abgeschnitten, Rest bleibt frei – z. B. für unscharfen Hintergrund),
+// dazwischen ein Kompromiss (Zoom = Füll-Zoom ^ fill), der dem Motiv folgt.
 struct ReframeResult {
     double scale = 1.0;
+    double fillScale = 1.0;   // Zoom, bei dem das Ziel ganz gefüllt wäre
     std::vector<Keyframe> x, y;   // relativ zum Clip-Anfang
     bool usedAi = false, cancelled = false;
     std::string error;
 };
 ReframeResult autoReframe(const Project& project, const std::string& clipId, int targetW, int targetH,
-                          const std::function<bool(double)>& progress = {});
+                          const std::function<bool(double)>& progress = {}, double fill = 1.0);
+// Ergebnis übernehmen: Zoom + Keyframes setzen; wenn das Ziel nicht ganz gefüllt
+// ist, füllt eine unscharfe, abgedunkelte, stumme Kopie den Rand (Spur darunter).
+void applyReframe(Project& project, const std::string& clipId, const ReframeResult& r);
 
 // Multicam: Dateien über den Ton synchronisieren. offset = wie viel später
 // Datei i gegenüber Datei 0 beginnt (negativ: früher). Datei 0 hat offset 0.

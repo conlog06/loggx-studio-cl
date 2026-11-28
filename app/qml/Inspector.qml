@@ -164,14 +164,27 @@ Rectangle {
                 Layout.fillWidth: true
                 title: qsTr("Transformieren")
                 visible: root.isVideo
-                Button {
-                    text: qsTr("Auto-Reframe: Motiv folgen")
-                    icon.name: "sparkles"
-                    enabled: !app.working
-                    onClicked: app.autoReframe(0, 0, true)
-                    ToolTip.text: qsTr("Füllt das Projektformat mit diesem Clip und schwenkt mit dem Motiv mit (z. B. 16:9-Video in einem 9:16-Projekt)")
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 500
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+                    Button {
+                        text: qsTr("Auto-Reframe")
+                        icon.name: "sparkles"
+                        enabled: !app.working
+                        onClicked: app.autoReframe(0, 0, true, reframeModeBox.currentIndex)
+                        ToolTip.text: qsTr("Passt diesen Clip ans Projektformat an (z. B. 16:9-Video in einem 9:16-Projekt)")
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 500
+                    }
+                    ComboBox {
+                        id: reframeModeBox
+                        Layout.fillWidth: true
+                        model: [qsTr("Füllen"), qsTr("Ausgewogen"), qsTr("Alles zeigen")]
+                        currentIndex: 2
+                        ToolTip.text: qsTr("Füllen: Motiv folgen, Rand wird abgeschnitten. Ausgewogen: etwas Zoom, folgt dem Motiv. Alles zeigen: ganzes Bild, freier Rand mit unscharfem Hintergrund.")
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 500
+                    }
                 }
                 ValueSlider {
                     Layout.fillWidth: true

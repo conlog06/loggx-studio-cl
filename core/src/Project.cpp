@@ -665,6 +665,7 @@ json clipToJson(const Clip& c) {
     if (c.speed != 1.0) jc["speed"] = c.speed;
     if (!c.multicam.empty()) jc["multicam"] = {{"group", c.multicam}, {"angle", c.angle}};
     if (c.audioOff) jc["audioOff"] = true;
+    if (!c.bgOf.empty()) jc["bgOf"] = c.bgOf;
     if (c.gain != 1.0) jc["gain"] = c.gain;
     if (c.pitch != 0.0) jc["pitch"] = c.pitch;
     if (c.opacity != 1.0) jc["opacity"] = c.opacity;
@@ -735,6 +736,7 @@ Clip clipFromJson(const json& jc) {
         c.angle = jc["multicam"].value("angle", -1);
     }
     c.audioOff = jc.value("audioOff", false);
+    c.bgOf = jc.value("bgOf", std::string());
     c.gain = jc.value("gain", 1.0);
     c.pitch = jc.value("pitch", 0.0);
     c.opacity = jc.value("opacity", 1.0);

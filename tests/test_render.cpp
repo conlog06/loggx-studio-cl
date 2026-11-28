@@ -355,6 +355,40 @@ void testAutoReframe(const fs::path& dir) {
     CHECK(r.x.front().value > 0.5 * maxX);    // Objekt links → Bild nach rechts schieben
     CHECK(r.x.back().value < -0.5 * maxX);    // Objekt rechts → nach links
     for (const Keyframe& k : r.x) CHECK(std::abs(k.value) <= maxX + 1e-9);
+    // „Alles zeigen“: kein Zoom, nichts zu schwenken; „Ausgewogen“: halber Weg (geometrisch)
+    const ReframeResult all = autoReframe(project, clipId, 1080, 1920, {}, 0.0);
+    CHECK(all.scale == 1.0 && all.x.empty() && all.y.empty() && std::abs(all.fillScale - r.scale) < 1e-9);
+    const ReframeResult mid = autoReframe(project, clipId, 1080, 1920, {}, 0.5);
+    CHECK(std::abs(mid.scale - std::sqrt(r.scale)) < 1e-9 && mid.x.size() >= 3);
+    for (const Keyframe& k : mid.x) CHECK(std::abs(k.value) <= (mid.scale - 1.0) / 2.0 + 1e-9);
+    // Übernehmen: Hintergrund-Kopie auf eigener Spur darunter, stumm; zweimal = nur eine Kopie
+    const std::size_t tracksBefore = project.tracks.size();
+    applyReframe(project, clipId, all);
+    applyReframe(project, clipId, all);
+    CHECK(project.tracks.size() == tracksBefore + 1);
+    int bgs = 0;
+    for (const Track& t : project.tracks)
+        for (const Clip& c : t.clips)
+            if (c.bgOf == clipId) {
+                ++bgs;
+                CHECK(c.audioOff && c.fx.blur > 0 && c.scale > all.fillScale);
+                CHECK(t.name == "Hintergrund" && &t == &project.tracks[2]);   // direkt unter Spur 1
+            }
+    CHECK(bgs == 1 && project.findClip(clipId)->scale == 1.0);
+    // Wieder „Füllen“: Hintergrund verschwindet
+    applyReframe(project, clipId, r);
+    for (const Track& t : project.tracks)
+        for (const Clip& c : t.clips) CHECK(c.bgOf.empty());
+    // Bild: oben und unten im 9:16-Bild ist der Rand nicht schwarz (unscharfer Hintergrund)
+    applyReframe(project, clipId, all);
+    project.width = 108;
+    project.height = 192;
+    Compositor comp;
+    comp.setProject(std::make_shared<Project>(project));
+    std::vector<std::uint8_t> frame;
+    comp.render(1'000'000, 108, 192, frame);
+    const std::uint8_t* top = frame.data() + (static_cast<std::size_t>(10) * 108 + 54) * 4;
+    CHECK(top[0] + top[1] + top[2] > 30);
 }
 
 // Welcher der vier Testfarben ein Pixel am nächsten kommt.

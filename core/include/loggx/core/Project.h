@@ -158,6 +158,7 @@ struct Clip {
     std::string multicam;
     int angle = -1;
     bool audioOff = false;   // Ton dieses Clips stumm (Multicam: Ton kommt von der Hauptkamera)
+    std::string bgOf;        // Auto-Reframe: unscharfer Hintergrund für diesen Clip (id)
     TimeUs end() const { return start + duration; }
     // Zeit im Quellmaterial für einen Timeline-Zeitpunkt innerhalb des Clips.
     TimeUs sourceTime(TimeUs timelineTime) const {

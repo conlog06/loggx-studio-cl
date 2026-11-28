@@ -318,7 +318,9 @@ public:
     void setMarketBase(const QString& base) { m_marketBase = base; }   // für Tests
     // Auto-Reframe: Projekt auf B×H stellen (0 = so lassen) und Videoclips mit
     // dem Motiv mitschwenken lassen (nur gewählter Clip oder alle)
-    Q_INVOKABLE bool autoReframe(int width, int height, bool onlySelected);
+    // mode: 0 Füllen (Rand wird abgeschnitten), 1 Ausgewogen, 2 Alles zeigen
+    // (bei 1 und 2 füllt eine unscharfe Kopie des Clips den freien Rand)
+    Q_INVOKABLE bool autoReframe(int width, int height, bool onlySelected, int mode = 0);
     // KI-Freistellung: 0 schnell (mitgeliefert), 1 Personen beste Qualität (Download)
     Q_INVOKABLE int cutoutQuality() const;
     Q_INVOKABLE void setCutoutQuality(int q);
