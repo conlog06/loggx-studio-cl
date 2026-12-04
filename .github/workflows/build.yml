@@ -104,6 +104,7 @@ jobs:
 
   macos:
     runs-on: macos-15
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - name: Abhängigkeiten
@@ -336,8 +337,13 @@ jobs:
           } > notes.md
           ls -la dist
           shopt -s nullglob
-          gh release create "$TAG" dist/*.exe dist/*.zip dist/*.dmg --title "LXStudio $VERSION (Build ${{ github.run_number }})" \
-            --notes-file notes.md --target "$GITHUB_SHA" --latest
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # Erneuter Lauf (z. B. Mac nachgeholt): fehlende Dateien ergänzen
+            gh release upload "$TAG" dist/*.exe dist/*.zip dist/*.dmg --clobber
+          else
+            gh release create "$TAG" dist/*.exe dist/*.zip dist/*.dmg --title "LXStudio $VERSION (Build ${{ github.run_number }})" \
+              --notes-file notes.md --target "$GITHUB_SHA" --latest
+          fi
           # Nur die letzten 8 automatischen Builds behalten
           gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" -q '.[] | select(.tag_name | test("-build\\.")) | .tag_name' | tail -n +9 | while read -r old; do
             gh release delete "$old" --yes --cleanup-tag || true
