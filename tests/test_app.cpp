@@ -16,6 +16,7 @@
 #include "TitleRenderer.h"
 
 #include "AppController.h"
+#include "GpuGl.h"
 #include "MicRecorder.h"
 #include "ModelManager.h"
 #include "DjController.h"
@@ -56,7 +57,7 @@ bool waitFor(Pred pred, int ms) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    qputenv("QT_QPA_PLATFORM", "offscreen");
+    if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM")) qputenv("QT_QPA_PLATFORM", "offscreen");
     QGuiApplication qapp(argc, argv);
     QStandardPaths::setTestModeEnabled(true);   // Autosave nicht im echten Profil
     QCoreApplication::setOrganizationName(QStringLiteral("LoggX-Test"));
@@ -438,6 +439,126 @@ int main(int argc, char** argv) {
     }
 
     CHECK(app.timecode(61.5) == QStringLiteral("00:01:01:15"));
+
+    // ------------------------------------- Grafikkarte: gleiches Bild wie die CPU
+    {
+        const QString gpu = initGpuRendering();
+        std::printf("GPU: %s\n", gpu.isEmpty() ? "keine (CPU)" : qPrintable(gpu));
+        if (!qEnvironmentVariableIsEmpty("LOGGX_TEST_GPU")) CHECK(!gpu.isEmpty());
+        if (!gpu.isEmpty()) {
+            // Testbild mit Kanten, Verläufen und Farben (ein graues Video prüft zu wenig)
+            QImage pattern(800, 450, QImage::Format_RGBA8888);
+            for (int y = 0; y < pattern.height(); ++y)
+                for (int x = 0; x < pattern.width(); ++x)
+                    pattern.setPixelColor(x, y, ((x / 40 + y / 40) % 2) ? QColor(230, 60 + y / 3, 40) : QColor(x * 255 / 800, 200, 255 - y / 2));
+            const QString patternPath = dir.filePath("muster.png");
+            CHECK(pattern.save(patternPath));
+            loggx::MediaAsset media;
+            CHECK(loggx::probeMedia(patternPath.toStdString(), media));
+            auto check = [&](const char* name, const std::function<void(loggx::Project&, loggx::Clip&)>& setup, double maxMean) {
+                loggx::Project p = loggx::Project::createDefault();
+                p.width = 640;
+                p.height = 360;
+                const std::string a = p.addAsset(media);
+                const std::string c = p.addClip(p.tracks[1].id, a, 0);
+                setup(p, *p.findClip(c));
+                auto shared = std::make_shared<const loggx::Project>(p);
+                std::vector<std::uint8_t> cpu, gpuImg;
+                loggx::setGpuRendering(false);
+                {
+                    loggx::Compositor comp;
+                    comp.setTitleRasterizer(qtTitleRasterizer());
+                    comp.setProject(shared);
+                    comp.render(1'000'000, 640, 360, cpu);
+                }
+                loggx::setGpuRendering(true);
+                loggx::Compositor comp;
+                comp.setTitleRasterizer(qtTitleRasterizer());
+                comp.setProject(shared);
+                QElapsedTimer t;
+                t.start();
+                for (int i = 0; i < 3; ++i) comp.render(1'000'000, 640, 360, gpuImg);
+                CHECK(!comp.gpuName().empty());
+                double mean = 0;
+                int worst = 0;
+                for (std::size_t i = 0; i < cpu.size(); ++i) {
+                    const int d = std::abs(static_cast<int>(cpu[i]) - static_cast<int>(gpuImg[i]));
+                    mean += d;
+                    worst = std::max(worst, d);
+                }
+                mean /= static_cast<double>(cpu.size());
+                std::printf("  GPU = CPU? %-24s mittlere Abweichung %.2f, größte %d\n", name, mean, worst);
+                if (!qEnvironmentVariableIsEmpty("LOGGX_GPU_DUMP")) {
+                    QImage(cpu.data(), 640, 360, QImage::Format_RGBA8888).save(QStringLiteral("/tmp/gpu_%1_cpu.png").arg(QString::fromUtf8(name).left(5)));
+                    QImage(gpuImg.data(), 640, 360, QImage::Format_RGBA8888).save(QStringLiteral("/tmp/gpu_%1_gpu.png").arg(QString::fromUtf8(name).left(5)));
+                }
+                CHECK(mean < maxMean);
+            };
+            check("schlicht", [](loggx::Project&, loggx::Clip&) {}, 0.6);
+            check("Farbkorrektur", [](loggx::Project&, loggx::Clip& c) {
+                c.color.exposure = 0.4; c.color.contrast = 1.3; c.color.saturation = 1.4; c.color.temperature = 0.3; c.color.gamma = 1.2;
+            }, 1.2);
+            check("Zoom + Drehung", [](loggx::Project&, loggx::Clip& c) { c.scale = 1.37; c.rotation = 12; c.x = 0.05; }, 1.5);
+            check("Unschärfe", [](loggx::Project&, loggx::Clip& c) { c.fx.blur = 0.03; }, 2.5);
+            check("Maske + Deckkraft", [](loggx::Project&, loggx::Clip& c) {
+                c.mask.shape = loggx::MaskShape::Ellipse; c.mask.w = 0.6; c.mask.h = 0.5; c.mask.feather = 0.1; c.opacity = 0.7;
+            }, 1.0);
+            check("Titel darüber", [](loggx::Project& p, loggx::Clip&) {
+                const std::string id = p.addTitleClip(p.tracks[0].id, 0, "GPU Test");
+                p.findClip(id)->title.outline = 0.15;
+                p.findClip(id)->fadeIn = 0;
+            }, 0.8);
+            check("Reframe-Hintergrund", [](loggx::Project& p, loggx::Clip& c) {
+                loggx::ReframeResult r;
+                r.scale = 1.0;
+                r.fillScale = 2.0;
+                (void)c;
+                loggx::applyReframe(p, p.tracks[1].clips[0].id, r);
+            }, 2.5);
+            // Rückfall: Effekt, den nur die CPU kann (Korn) – Bild bleibt gleich
+            check("CPU-Effekt (Korn)", [](loggx::Project&, loggx::Clip& c) { c.fx.grain = 0.4; c.fx.blur = 0.01; }, 1.5);
+        }
+    }
+
+    // ------------------------------------- Untertitel: SRT laden, Stil, speichern, Rückgängig
+    {
+        AppController v;
+        v.newFromTemplate(false, 1080, 1920, 30, 120);
+        QFile srt(dir.filePath("in.srt"));
+        CHECK(srt.open(QIODevice::WriteOnly));
+        srt.write("1\r\n00:00:00,500 --> 00:00:02,000\r\nHallo Welt\r\n\r\n2\r\n00:00:02,000 --> 00:00:03,250\r\nZweite Zeile\r\n\r\n");
+        srt.close();
+        CHECK(v.importSubtitles(srt.fileName(), 0));
+        CHECK(v.subtitleCount() == 2);
+        CHECK(v.project().tracks.front().name == "Untertitel");
+        CHECK(v.restyleSubtitles(1));
+        CHECK(v.subtitleCount() == 2);
+        const auto& first = v.project().tracks.front().clips.front();
+        CHECK(first.title.outline > 0 && first.start == 500'000 && first.title.text == "Hallo Welt");
+        const QString out = dir.filePath("out.srt");
+        CHECK(v.exportSubtitles(out));
+        QFile o(out);
+        CHECK(o.open(QIODevice::ReadOnly));
+        const QByteArray text = o.readAll();
+        CHECK(text.contains("00:00:00,500 --> 00:00:02,000") && text.contains("Zweite Zeile"));
+        v.undo();
+        v.undo();
+        CHECK(v.subtitleCount() == 0);
+        // Echte Erkennung, wenn Modell + Sprachprobe da sind (LOGGX_WHISPER_DIR)
+        const QByteArray wdir = qgetenv("LOGGX_WHISPER_DIR");
+        if (!wdir.isEmpty() && v.subtitlesAvailable()) {
+            QDir().mkpath(v.aiModelFolder());
+            QFile::copy(QString::fromUtf8(wdir) + "/ggml-base-q5_1.bin", v.aiModelFolder() + "/ggml-base-q5_1.bin");
+            v.importMedia({QUrl::fromLocalFile(QString::fromUtf8(wdir) + "/jfk.wav")});
+            CHECK(waitFor([&] { return v.assets().size() == 1; }, 10000));
+            CHECK(v.addAssetToTimeline(v.assets().first().toMap().value(QStringLiteral("id")).toString()));
+            CHECK(v.autoSubtitles(1, QStringLiteral("en"), 0, false));
+            CHECK(waitFor([&] { return !v.working() && v.subtitleCount() > 0; }, 120000));
+            std::printf("Untertitel aus jfk.wav: %d\n", v.subtitleCount());
+            CHECK(v.subtitleCount() >= 6);
+        }
+        v.discardRecovery();
+    }
 
     // ------------------------------------- Übergänge und Schnitt auf Beat
     {

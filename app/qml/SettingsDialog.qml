@@ -130,6 +130,19 @@ Dialog {
                             onActivated: function (i) { app.previewQuality = i }
                         }
                     }
+                    Heading { text: qsTr("Grafikkarte") }
+                    Row2 {
+                        label: qsTr("Effekte auf der Grafikkarte")
+                        hint: app.gpuName !== "" ? qsTr("Farbkorrektur, Unschärfe, Skalieren, Drehen, Masken und Überblenden rechnet die Grafikkarte – für Vorschau und Export. Erkannt: %1").arg(app.gpuName)
+                                                  : qsTr("Keine passende Grafikkarte gefunden (OpenGL 3.3) – alles rechnet der Prozessor.")
+                        Switch { enabled: app.gpuName !== ""; checked: app.gpuRendering && app.gpuName !== ""; onToggled: app.gpuRendering = checked }
+                    }
+                    Row2 {
+                        label: qsTr("Videos auf der Grafikkarte dekodieren")
+                        hint: app.hwDecoderName !== "" ? qsTr("Der Videochip entpackt H.264, H.265/HEVC, VP9 und mehr (%1) – entlastet den Prozessor bei 4K deutlich. Klappt es bei einem Video nicht, übernimmt automatisch der Prozessor.").arg(app.hwDecoderName)
+                                                       : qsTr("Auf diesem System ist keine Hardware-Dekodierung verfügbar.")
+                        Switch { enabled: app.hwDecoderName !== ""; checked: app.hwDecoding && app.hwDecoderName !== ""; onToggled: app.hwDecoding = checked }
+                    }
                     Heading { text: qsTr("Updates") }
                     Row2 {
                         label: qsTr("Automatisch nach Updates suchen")

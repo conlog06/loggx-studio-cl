@@ -49,6 +49,8 @@ const std::vector<StemModelInfo>& stemModels() {
 const StemModelInfo* findStemModel(const std::string& id) {
     for (const auto& m : stemModels())
         if (m.id == id) return &m;
+    for (const auto& m : transcribeModels())
+        if (m.id == id) return &m;
     return nullptr;
 }
 

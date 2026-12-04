@@ -24,6 +24,15 @@ bool readTags(const std::string& path, MediaTags& out);
 
 // Liefert das Bild zu einem beliebigen Zeitpunkt. Sequenzielles Abspielen
 // dekodiert nur vorwärts; Sprünge lösen einen Seek auf das Keyframe davor aus.
+// Hardware-Dekodierung über den Videochip der Grafikkarte (VideoToolbox am Mac,
+// D3D11VA unter Windows, VAAPI unter Linux). Gilt für danach geöffnete Videos;
+// klappt es nicht, wird automatisch in Software dekodiert.
+void setHardwareDecoding(bool on);
+bool hardwareDecoding();
+// Name des Hardware-Dekoders dieses Systems („videotoolbox“, „d3d11va“, „vaapi“)
+// oder leer, wenn keiner verfügbar ist (wird beim ersten Aufruf geprüft).
+std::string hardwareDecoderName();
+
 class VideoReader {
 public:
     VideoReader();
@@ -34,6 +43,7 @@ public:
     bool open(const std::string& path, std::string* error = nullptr);
     bool isOpen() const;
     bool hasAlpha() const;
+    bool hardwareAccelerated() const;   // dekodiert gerade auf der Grafikkarte?
     // Schreibt w*h*4 Bytes RGBA (nicht vormultipliziert) nach `rgba`.
     bool frameAt(TimeUs t, int w, int h, std::vector<std::uint8_t>& rgba);
 

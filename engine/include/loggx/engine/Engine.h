@@ -26,6 +26,39 @@ using TitleRasterizer =
 
 // Setzt alle Videospuren für einen Zeitpunkt zu einem RGBA-Bild zusammen
 // (CPU, mehrere Kerne). Nicht thread-sicher: pro Thread eine Instanz.
+// ---- Rechnen auf der Grafikkarte
+// Eine Ebene, fertig zum Zusammensetzen auf der GPU. Farbkorrektur und
+// Unschärfe macht die GPU, wenn grade/blurRadius gesetzt sind; alles andere
+// ist schon in rgba eingerechnet (gerade Farben, nicht vormultipliziert).
+struct GpuLayer {
+    const std::uint8_t* rgba = nullptr;
+    int lw = 0, lh = 0;
+    std::uint64_t cacheKey = 0;          // ≠ 0: gleicher Inhalt wie beim letzten Mal (Titel) – nicht neu hochladen
+    double cx = 0, cy = 0;               // Mittelpunkt im Ausgabebild (Pixel)
+    double outW = 0, outH = 0;           // Größe im Ausgabebild (Pixel)
+    double angle = 0;                    // Bogenmaß
+    float opacity = 1.0f;
+    bool masked = false;
+    Mask mask;                           // Lage in Anteilen des Ausgabebilds
+    bool grade = false;
+    ColorGrade color;                    // ohne LUT
+    double blurRadius = 0;               // in Ebenen-Pixeln (wie applyBlur)
+};
+class GpuBackend {
+public:
+    virtual ~GpuBackend() = default;
+    virtual bool beginFrame(int w, int h) = 0;   // schwarz, deckend
+    virtual bool drawLayer(const GpuLayer& layer) = 0;
+    virtual bool endFrame(std::vector<std::uint8_t>& rgba) = 0;   // w*h*4, oben zuerst
+    virtual std::string name() const = 0;
+};
+// Erzeugt ein Backend für den aufrufenden Thread (nullptr = keine GPU).
+// Die App setzt das beim Start; Tests und Werkzeuge rechnen ohne auf der CPU.
+using GpuBackendFactory = std::function<std::unique_ptr<GpuBackend>()>;
+void setGpuBackendFactory(GpuBackendFactory factory);
+void setGpuRendering(bool on);   // Schalter in den Einstellungen
+bool gpuRendering();
+
 class Compositor {
 public:
     Compositor();
@@ -45,7 +78,15 @@ private:
     std::shared_ptr<Lut3D> lut(const std::string& path);
     // Zeichnet einen Clip zum Zeitpunkt t in ein (vormultipliziertes) Ziel.
     void drawClip(const Clip& clip, TimeUs t, int w, int h, std::vector<std::uint8_t>& dst,
-                  double extraOpacity);
+                  double extraOpacity, GpuBackend* gpu = nullptr);
+    bool renderGpu(TimeUs t, int w, int h, std::vector<std::uint8_t>& rgba);
+    std::unique_ptr<GpuBackend> m_gpu;
+    bool m_gpuTried = false, m_gpuBroken = false;
+    std::uint64_t m_gpuFactoryGen = 0;
+public:
+    // Rechnet dieser Compositor gerade auf der Grafikkarte? (Name des Backends oder leer)
+    std::string gpuName() const { return m_gpu && !m_gpuBroken ? m_gpu->name() : std::string(); }
+private:
     void mixTransition(TransitionType type, double p, int w, int h);
 
     std::shared_ptr<const Project> m_project;
@@ -244,6 +285,53 @@ struct StemModelInfo {
     int nFft = 0, dimF = 0, dimTPow = 0;
     double compensate = 1.0;
 };
+// ---- Spracherkennung (whisper.cpp) und Untertitel
+const std::vector<StemModelInfo>& transcribeModels();   // stem == "whisper"
+bool transcribeAvailable();
+struct TranscriptWord {
+    std::string text;
+    TimeUs start = 0, end = 0;   // Zeit im Quellmaterial
+};
+struct TranscriptSegment {
+    std::string text;
+    TimeUs start = 0, end = 0;
+    std::vector<TranscriptWord> words;
+};
+struct TranscribeOptions {
+    std::string language = "auto";   // "auto", "de", "en", …
+    bool translate = false;          // ins Englische übersetzen
+    TimeUs from = 0, to = 0;         // Bereich im Quellmaterial (to 0 = bis zum Ende)
+    bool beam = true;                // Beam-Suche: genauer, etwas langsamer
+    bool useGpu = true;
+};
+struct TranscribeResult {
+    bool ok = false, cancelled = false;
+    std::string error, language;
+    std::vector<TranscriptSegment> segments;
+};
+// progress 0…1; false zurückgeben bricht ab
+TranscribeResult transcribe(const std::string& mediaPath, const std::string& modelPath, const TranscribeOptions& options,
+                            const std::function<bool(double)>& progress = {});
+struct Caption {
+    std::string text;            // Zeilen mit \n getrennt
+    TimeUs start = 0, end = 0;
+};
+struct CaptionStyle {
+    std::size_t maxChars = 42;   // pro Zeile
+    std::size_t maxLines = 2;
+    std::size_t maxWords = 100;
+    TimeUs maxDuration = 6 * kSecond, minDuration = 700'000;
+    bool upper = false;
+};
+std::vector<Caption> buildCaptions(const std::vector<TranscriptSegment>& segments, const CaptionStyle& style);
+std::string captionsToSrt(const std::vector<Caption>& captions);
+std::vector<Caption> parseSrt(const std::string& text);
+// Zeiten eines Transkripts (Quellmaterial) auf die Timeline eines Clips abbilden
+std::vector<TranscriptSegment> segmentsOnTimeline(const Clip& clip, const std::vector<TranscriptSegment>& segments);
+// Untertitel als Titel-Clips auf die oberste Spur „Untertitel“ legen (alte dort ersetzen)
+void applyCaptions(Project& project, const std::vector<Caption>& captions, const Title& look);
+// Untertitel des Projekts (Spuren „Untertitel“) für den SRT-Export
+std::vector<Caption> projectCaptions(const Project& project);
 const std::vector<StemModelInfo>& stemModels();
 const StemModelInfo* findStemModel(const std::string& id);
 bool aiSeparationAvailable();   // mit ONNX Runtime gebaut?

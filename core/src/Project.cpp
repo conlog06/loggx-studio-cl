@@ -700,6 +700,7 @@ json clipToJson(const Clip& c) {
         jc["title"] = {{"text", t.text}, {"font", t.font}, {"size", t.size},
                        {"color", t.color}, {"bold", t.bold}, {"align", t.align},
                        {"posY", t.posY}, {"box", t.box}, {"shadow", t.shadow}};
+        if (t.outline > 0) jc["title"]["outline"] = t.outline;
     }
     if (c.kind == ClipKind::Midi) {
         json notes = json::array();
@@ -805,6 +806,7 @@ Clip clipFromJson(const json& jc) {
         c.title.posY = t.value("posY", 0.5);
         c.title.box = t.value("box", 0.0);
         c.title.shadow = t.value("shadow", true);
+        c.title.outline = t.value("outline", 0.0);
     }
     for (const auto& n : jc.value("notes", json::array())) {
         if (!n.is_array() || n.size() < 4) continue;

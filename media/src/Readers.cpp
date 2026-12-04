@@ -1,7 +1,10 @@
 #include "loggx/media/Media.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
+#include <map>
+#include <mutex>
 #include <filesystem>
 #include <thread>
 #include <vector>
@@ -35,7 +38,67 @@ std::vector<const AVCodec*> decoderCandidates(AVCodecID id) {
     return list;
 }
 
-bool openDecoder(AVFormatContext* fmt, int streamIndex, AVCodecContext** out, std::string* error) {
+// ---- Hardware-Dekodierung
+std::atomic<bool> g_hwDecode{true};
+
+// Bevorzugte Gerätetypen je System
+std::vector<AVHWDeviceType> hwTypes() {
+#if defined(__APPLE__)
+    return {AV_HWDEVICE_TYPE_VIDEOTOOLBOX};
+#elif defined(_WIN32)
+    return {AV_HWDEVICE_TYPE_D3D11VA, AV_HWDEVICE_TYPE_DXVA2};
+#else
+    return {AV_HWDEVICE_TYPE_VAAPI};
+#endif
+}
+
+// Ein Gerät pro Typ für alle Decoder (Anlegen kostet Zeit); nullptr = keins
+AVBufferRef* sharedHwDevice(AVHWDeviceType type) {
+    static std::mutex m;
+    static std::map<int, AVBufferRef*> devices;   // nie freigegeben (Programmende)
+    std::lock_guard<std::mutex> lock(m);
+    auto it = devices.find(type);
+    if (it == devices.end()) {
+        AVBufferRef* dev = nullptr;
+        if (av_hwdevice_ctx_create(&dev, type, nullptr, nullptr, 0) < 0) dev = nullptr;
+        it = devices.emplace(type, dev).first;
+    }
+    return it->second;
+}
+
+enum AVPixelFormat pickHwFormat(AVCodecContext* ctx, const enum AVPixelFormat* fmts) {
+    const auto want = static_cast<AVPixelFormat>(reinterpret_cast<std::intptr_t>(ctx->opaque));
+    for (const AVPixelFormat* p = fmts; *p != AV_PIX_FMT_NONE; ++p)
+        if (*p == want) return *p;
+    // Hardware lehnt dieses Video ab (z. B. Profil): erstes Software-Format
+    for (const AVPixelFormat* p = fmts; *p != AV_PIX_FMT_NONE; ++p) {
+        const AVPixFmtDescriptor* d = av_pix_fmt_desc_get(*p);
+        if (d && !(d->flags & AV_PIX_FMT_FLAG_HWACCEL)) return *p;
+    }
+    return AV_PIX_FMT_NONE;
+}
+
+// Hängt ein Hardware-Gerät an den Decoder, wenn der Codec das kann.
+// Rückgabe: Hardware-Pixelformat oder AV_PIX_FMT_NONE.
+AVPixelFormat attachHw(AVCodecContext* ctx, const AVCodec* codec) {
+    for (AVHWDeviceType type : hwTypes()) {
+        for (int i = 0;; ++i) {
+            const AVCodecHWConfig* cfg = avcodec_get_hw_config(codec, i);
+            if (!cfg) break;
+            if (!(cfg->methods & AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX) || cfg->device_type != type) continue;
+            AVBufferRef* dev = sharedHwDevice(type);
+            if (!dev) break;
+            ctx->hw_device_ctx = av_buffer_ref(dev);
+            ctx->opaque = reinterpret_cast<void*>(static_cast<std::intptr_t>(cfg->pix_fmt));
+            ctx->get_format = pickHwFormat;
+            return cfg->pix_fmt;
+        }
+    }
+    return AV_PIX_FMT_NONE;
+}
+
+bool openDecoder(AVFormatContext* fmt, int streamIndex, AVCodecContext** out, std::string* error,
+                 AVPixelFormat* hwFormat = nullptr) {
     const AVStream* st = fmt->streams[streamIndex];
     const auto candidates = decoderCandidates(st->codecpar->codec_id);
     if (candidates.empty()) {
@@ -47,11 +110,19 @@ bool openDecoder(AVFormatContext* fmt, int streamIndex, AVCodecContext** out, st
         AVCodecContext* ctx = avcodec_alloc_context3(codec);
         if (!ctx) return false;
         rc = avcodec_parameters_to_context(ctx, st->codecpar);
+        AVPixelFormat hw = AV_PIX_FMT_NONE;
         if (rc >= 0) {
             ctx->pkt_timebase = st->time_base;
             ctx->thread_count = 0;   // FFmpeg wählt die Thread-Zahl
+            // Hardware nur bei großen Bildern: kleine dekodiert die CPU schneller,
+            // als das Zurückkopieren dauert
+            if (hwFormat && g_hwDecode.load() && st->codecpar->width * st->codecpar->height >= 1280 * 720) {
+                hw = attachHw(ctx, codec);
+                if (hw != AV_PIX_FMT_NONE) ctx->thread_count = 1;
+            }
             rc = avcodec_open2(ctx, codec, nullptr);
         }
+        if (hwFormat) *hwFormat = rc >= 0 ? hw : AV_PIX_FMT_NONE;
         if (rc >= 0) {
             *out = ctx;
             return true;
@@ -63,6 +134,15 @@ bool openDecoder(AVFormatContext* fmt, int streamIndex, AVCodecContext** out, st
 }
 
 }  // namespace
+
+void setHardwareDecoding(bool on) { g_hwDecode = on; }
+bool hardwareDecoding() { return g_hwDecode.load(); }
+
+std::string hardwareDecoderName() {
+    for (AVHWDeviceType type : hwTypes())
+        if (sharedHwDevice(type)) return av_hwdevice_get_type_name(type);
+    return {};
+}
 
 // ------------------------------------------------------------------ probe
 
@@ -169,6 +249,9 @@ struct VideoReader::Impl {
     bool eof = false;
     bool still = false;
     bool alpha = false;
+    AVPixelFormat hwFormat = AV_PIX_FMT_NONE;   // != NONE: Hardware-Decoder aktiv
+    bool hwFailed = false;                       // Hardware hat versagt → Software
+    AVFrame* hwTmp = nullptr;
 
     // Cache des zuletzt skalierten Bilds.
     TimeUs cachePts = -1;
@@ -183,6 +266,7 @@ struct VideoReader::Impl {
         sws = nullptr;
         av_frame_free(&frame);
         av_frame_free(&scratch);
+        av_frame_free(&hwTmp);
         av_packet_free(&pkt);
         avcodec_free_context(&dec);
         if (fmt) avformat_close_input(&fmt);
@@ -212,6 +296,30 @@ struct VideoReader::Impl {
                 av_packet_unref(pkt);
             }
         }
+    }
+
+    // Hardware-Bild in den Arbeitsspeicher holen (NV12/P010 → wie Software weiter)
+    bool downloadHw() {
+        if (hwFormat == AV_PIX_FMT_NONE || scratch->format != hwFormat) return true;
+        if (!hwTmp) hwTmp = av_frame_alloc();
+        av_frame_unref(hwTmp);
+        if (av_hwframe_transfer_data(hwTmp, scratch, 0) < 0) return false;
+        av_frame_copy_props(hwTmp, scratch);
+        av_frame_unref(scratch);
+        av_frame_move_ref(scratch, hwTmp);
+        return true;
+    }
+
+    // Auf Software umsteigen (Decoder neu öffnen) und t erneut anfahren
+    bool fallbackToSoftware() {
+        if (hwFormat == AV_PIX_FMT_NONE) return false;
+        hwFailed = true;
+        avcodec_free_context(&dec);
+        hwFormat = AV_PIX_FMT_NONE;
+        if (!openDecoder(fmt, stream, &dec, nullptr, nullptr)) return false;
+        haveFrame = false;
+        cachePts = -1;
+        return true;
     }
 
     void acceptScratch() {
@@ -252,8 +360,20 @@ struct VideoReader::Impl {
         while (!haveFrame || t >= frameEnd) {
             if (eof) break;                       // hinter dem Ende: letztes Bild halten
             if (!decodeNext()) {
+                // Hardware liefert gar nichts: einmal in Software versuchen
+                if (!haveFrame && hwFormat != AV_PIX_FMT_NONE && fallbackToSoftware()) {
+                    seekTo(t);
+                    continue;
+                }
                 eof = true;
                 break;
+            }
+            if (!downloadHw()) {
+                if (fallbackToSoftware()) {
+                    seekTo(t);
+                    continue;
+                }
+                return false;
             }
             acceptScratch();
         }
@@ -280,7 +400,8 @@ bool VideoReader::open(const std::string& path, std::string* error) {
         d->close();
         return false;
     }
-    if (!openDecoder(d->fmt, d->stream, &d->dec, error)) {
+    d->hwFailed = false;
+    if (!openDecoder(d->fmt, d->stream, &d->dec, error, &d->hwFormat)) {
         d->close();
         return false;
     }
@@ -304,6 +425,7 @@ bool VideoReader::open(const std::string& path, std::string* error) {
 
 bool VideoReader::isOpen() const { return d->fmt != nullptr; }
 bool VideoReader::hasAlpha() const { return d->alpha; }
+bool VideoReader::hardwareAccelerated() const { return d->hwFormat != AV_PIX_FMT_NONE; }
 
 bool VideoReader::frameAt(TimeUs t, int w, int h, std::vector<std::uint8_t>& rgba) {
     if (!d->fmt || w <= 0 || h <= 0) return false;

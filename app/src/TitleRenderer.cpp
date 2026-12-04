@@ -59,6 +59,18 @@ loggx::TitleRasterizer qtTitleRasterizer() {
                 p.setPen(shadow);
                 p.drawText(base + QPointF(h * 0.004, h * 0.004), lines[i]);
             }
+            if (t.outline > 0) {
+                // Kontur: Textpfad dick schwarz nachziehen, dann füllen (gut lesbar auf jedem Bild)
+                QPainterPath path;
+                path.addText(base, font, lines[i]);
+                QPen pen(QColor(0, 0, 0, static_cast<int>(255 * color.alphaF())));
+                pen.setWidthF(std::max(1.0, t.outline * font.pixelSize()));
+                pen.setJoinStyle(Qt::RoundJoin);
+                p.setRenderHint(QPainter::Antialiasing);
+                p.strokePath(path, pen);
+                p.fillPath(path, color);
+                continue;
+            }
             p.setPen(color);
             p.drawText(base, lines[i]);
         }

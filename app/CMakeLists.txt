@@ -8,6 +8,7 @@ qt_add_executable(loggx-studio
   src/Workers.cpp src/Workers.h
   src/MediaCache.cpp src/MediaCache.h
   src/TitleRenderer.cpp src/TitleRenderer.h
+  src/GpuGl.cpp src/GpuGl.h
   src/IconItem.cpp src/IconItem.h
   src/AppControllerMusic.cpp
   src/AppControllerTools.cpp
@@ -146,6 +147,7 @@ if(LOGGX_BUILD_TESTS)
     src/Workers.cpp src/Workers.h
     src/MediaCache.cpp src/MediaCache.h
     src/TitleRenderer.cpp src/TitleRenderer.h
+    src/GpuGl.cpp src/GpuGl.h
     src/AppControllerMusic.cpp
     src/AppControllerTools.cpp
     src/AppControllerAudioTools.cpp

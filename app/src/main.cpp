@@ -12,6 +12,7 @@
 #include <QTimer>
 
 #include "AppController.h"
+#include "GpuGl.h"
 #include "DjController.h"
 #include "DjMidi.h"
 #include "Updater.h"
@@ -76,6 +77,8 @@ int main(int argc, char** argv) {
     // RAW-Fotos: entwickelte Bilder dauerhaft im Cache-Ordner der App ablegen
     loggx::setRawCacheDir((QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + QStringLiteral("/raw")).toStdString());
     AppController::enablePluginScanHelper();
+    // Grafikkarte prüfen und anmelden (sonst rechnet alles auf der CPU)
+    initGpuRendering();
     AppController controller;
     DjController dj(&controller);
     DjMidi djmidi(&dj);
@@ -94,6 +97,7 @@ int main(int argc, char** argv) {
     bool fileGiven = false;
     int startPage = 1;   // 0 Medien, 1 Schnitt, 2 Farbe, 3 Musik, 4 Export, 6 DJ
     bool showSettings = false;
+    bool showSubtitles = false;
     int settingsTab = 0;
     int startTab = 0;    // Musik: 0 Noten, 1 Mixer
     const QStringList args = QGuiApplication::arguments();
@@ -118,6 +122,8 @@ int main(int argc, char** argv) {
             showLicense = true;
         else if (args[i] == QLatin1String("--settings") && i + 1 < args.size())   // Einstellungen offen (Tab)
             showSettings = true, settingsTab = args[++i].toInt();
+        else if (args[i] == QLatin1String("--subtitles"))   // Entwicklung: Untertitel-Dialog offen
+            showSubtitles = true;
         else if (args[i] == QLatin1String("--tab") && i + 1 < args.size())
             startTab = qBound(0, args[++i].toInt(), 1);
         else if (args[i] == QLatin1String("--select") && i + 1 < args.size())
@@ -154,6 +160,7 @@ int main(int argc, char** argv) {
     engine.rootContext()->setContextProperty(QStringLiteral("showLicense"), showLicense);
     engine.rootContext()->setContextProperty(QStringLiteral("showSettings"), showSettings);
     engine.rootContext()->setContextProperty(QStringLiteral("settingsTab"), settingsTab);
+    engine.rootContext()->setContextProperty(QStringLiteral("showSubtitles"), showSubtitles);
     engine.load(mainQml);
     if (screenshot.isEmpty()) updater.checkOnStartup();   // nicht bei Tests/Bildschirmfotos
     if (engine.rootObjects().isEmpty()) return 1;

@@ -1,4 +1,5 @@
 #include "AppController.h"
+#include "GpuGl.h"
 #include "MicRecorder.h"
 #include "ModelManager.h"
 
@@ -75,6 +76,8 @@ AppController::AppController(QObject* parent)
     if (m_autosaveMinutes > 0) m_autosaveTimer.start();
     // KI-Modelle auf Wunsch im Hintergrund holen (nach dem Start, ohne zu stören)
     m_aiAutoDownload = QSettings().value(QStringLiteral("ai/autoDownload"), false).toBool();
+    loggx::setGpuRendering(QSettings().value(QStringLiteral("gpu/render"), !gpuIsSoftware()).toBool());
+    loggx::setHardwareDecoding(QSettings().value(QStringLiteral("gpu/decode"), true).toBool());
     if (m_aiAutoDownload) QTimer::singleShot(4000, this, [this] { downloadAllModels(); });
     QTimer::singleShot(0, this, [this] { updateCutoutModel(); });   // mitgeliefertes Freistellungs-Modell nutzen
     checkRecovery();

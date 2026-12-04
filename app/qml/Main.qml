@@ -45,6 +45,7 @@ ApplicationWindow {
     Component.onCompleted: {
         if (showLicense) licenseDialog.open()
         if (showSettings) { generalSettings.tab = settingsTab; generalSettings.open() }
+        if (showSubtitles) subtitleDialog.open()
     }
     // Aus dem DJ-Bereich: Track im Musik-Editor öffnen
     Connections {
@@ -247,6 +248,88 @@ ApplicationWindow {
                 visible: app.assets.filter(a => a.hasVideo && !a.isStill).length < 2
                 text: qsTr("Erst mindestens zwei Videos importieren.")
                 color: Theme.warn
+            }
+        }
+    }
+    // Automatische Untertitel (Whisper, offline)
+    FileDialog {
+        id: srtSaveDialog
+        fileMode: FileDialog.SaveFile
+        nameFilters: [qsTr("Untertitel (*.srt)")]
+        defaultSuffix: "srt"
+        onAccepted: app.exportSubtitles(selectedFile.toString())
+    }
+    FileDialog {
+        id: srtOpenDialog
+        nameFilters: [qsTr("Untertitel (*.srt)")]
+        onAccepted: { app.importSubtitles(selectedFile.toString(), subStyle.currentIndex); subtitleDialog.close() }
+    }
+    Dialog {
+        id: subtitleDialog
+        title: qsTr("Automatische Untertitel")
+        modal: true
+        anchors.centerIn: parent
+        width: 540
+        footer: DialogButtonBox {
+            Button {
+                text: qsTr("Untertitel erstellen")
+                highlighted: true
+                enabled: !app.working
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            }
+            Button { text: qsTr("Schließen"); DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+        }
+        onAccepted: app.autoSubtitles(subStyle.currentIndex, ["auto", "de", "en", "tr", "es", "fr", "it", "pl", "ru", "ar"][subLang.currentIndex],
+                                      subQuality.currentIndex, subOnlySel.checked, subTranslate.checked)
+        contentItem: GridLayout {
+            columns: 2
+            columnSpacing: 12
+            rowSpacing: 8
+            Label {
+                Layout.columnSpan: 2
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                color: Theme.dim
+                text: qsTr("LXStudio hört sich den Ton an und legt die Untertitel auf eine eigene Spur ganz oben – alles offline auf deinem Rechner. Jeder Untertitel ist ein normaler Titel: anklicken, Text korrigieren, verschieben.")
+            }
+            Label { text: qsTr("Stil") }
+            ComboBox {
+                id: subStyle
+                Layout.fillWidth: true
+                model: [qsTr("Klassisch – unten, 2 Zeilen, Balken"), qsTr("Reels – wenige Wörter, groß, weiß"), qsTr("Reels – wenige Wörter, groß, gelb")]
+                currentIndex: app.projectHeight > app.projectWidth ? 1 : 0
+            }
+            Label { text: qsTr("Sprache") }
+            ComboBox {
+                id: subLang
+                Layout.fillWidth: true
+                model: [qsTr("Automatisch erkennen"), "Deutsch", "English", "Türkçe", "Español", "Français", "Italiano", "Polski", "Русский", "العربية"]
+            }
+            Label { text: qsTr("Genauigkeit") }
+            ComboBox {
+                id: subQuality
+                Layout.fillWidth: true
+                model: app.subtitleModels.map((m, i) => [qsTr("Schnell"), qsTr("Genau (empfohlen)"), qsTr("Beste Qualität")][i]
+                                             + (m.ready ? "" : qsTr(" – einmalig %1 MB laden").arg(m.mb)))
+                currentIndex: 1
+            }
+            Item { width: 1 }
+            CheckBox { id: subOnlySel; text: qsTr("Nur der gewählte Clip") }
+            Item { width: 1 }
+            CheckBox { id: subTranslate; text: qsTr("Ins Englische übersetzen") }
+            Label {
+                Layout.columnSpan: 2
+                visible: app.subtitleCount > 0
+                color: Theme.faint
+                text: qsTr("Im Projekt: %1 Untertitel. Neu erstellen ersetzt sie.").arg(app.subtitleCount)
+            }
+            RowLayout {
+                Layout.columnSpan: 2
+                spacing: 6
+                Button { text: qsTr("Stil übernehmen"); enabled: app.subtitleCount > 0; onClicked: app.restyleSubtitles(subStyle.currentIndex)
+                         ToolTip.visible: hovered; ToolTip.text: qsTr("Vorhandene Untertitel im gewählten Stil neu setzen") }
+                Button { text: qsTr("Als SRT speichern …"); enabled: app.subtitleCount > 0; onClicked: srtSaveDialog.open() }
+                Button { text: qsTr("SRT laden …"); onClicked: srtOpenDialog.open() }
             }
         }
     }
@@ -543,6 +626,7 @@ ApplicationWindow {
         EditPage {
             onImportRequested: importDialog.open()
             onMulticamRequested: multicamDialog.open()
+            onSubtitlesRequested: subtitleDialog.open()
             onOpenPage: function (p) { window.page = p }
         }
         ColorPage {}

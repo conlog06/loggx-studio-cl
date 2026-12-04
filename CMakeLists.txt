@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(LoggXStudio VERSION 0.19.0 LANGUAGES C CXX)
+project(LoggXStudio VERSION 0.20.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -126,6 +126,7 @@ add_library(loggx_engine STATIC
   engine/src/Mastering.cpp
   engine/src/MaskTracking.cpp
   engine/src/Reframe.cpp
+  engine/src/Transcribe.cpp
   engine/src/Multicam.cpp
   engine/src/PluginHost.cpp
   engine/src/PluginClap.cpp
@@ -174,6 +175,45 @@ if(LOGGX_ORT_INCLUDE AND LOGGX_ORT_LIB)
 else()
   set(LOGGX_HAVE_ONNX OFF)
   message(STATUS "LoggX: ONNX Runtime nicht gefunden - Stimmentrennung nur ohne KI")
+endif()
+
+# Spracherkennung (automatische Untertitel): whisper.cpp, als Quelltext geladen
+# und statisch eingebaut. Mac: Metal (Grafikkarte). Lokaler Quellordner:
+# -DFETCHCONTENT_SOURCE_DIR_WHISPER=/pfad/zu/whisper.cpp
+option(LOGGX_WITH_WHISPER "Automatische Untertitel (whisper.cpp)" ON)
+if(LOGGX_WITH_WHISPER)
+  include(FetchContent)
+  set(WHISPER_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+  set(WHISPER_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+  set(WHISPER_BUILD_SERVER OFF CACHE BOOL "" FORCE)
+  set(WHISPER_SDL2 OFF CACHE BOOL "" FORCE)
+  set(WHISPER_CURL OFF CACHE BOOL "" FORCE)
+  set(GGML_NATIVE OFF CACHE BOOL "" FORCE)        # Programm läuft auf jedem Rechner
+  set(GGML_CCACHE OFF CACHE BOOL "" FORCE)
+  set(GGML_OPENMP OFF CACHE BOOL "" FORCE)        # eigener Thread-Pool
+  set(GGML_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+  set(GGML_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+  if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|amd64")
+    # Windows 11 setzt CPUs mit AVX2 voraus; ebenso alle Intel-Macs ab 2013
+    set(GGML_AVX ON CACHE BOOL "" FORCE)
+    set(GGML_AVX2 ON CACHE BOOL "" FORCE)
+    set(GGML_FMA ON CACHE BOOL "" FORCE)
+    set(GGML_F16C ON CACHE BOOL "" FORCE)
+  endif()
+  if(APPLE)
+    set(GGML_METAL ON CACHE BOOL "" FORCE)
+    set(GGML_METAL_EMBED_LIBRARY ON CACHE BOOL "" FORCE)
+  endif()
+  set(_loggx_shared ${BUILD_SHARED_LIBS})
+  set(BUILD_SHARED_LIBS OFF)
+  FetchContent_Declare(whisper
+    URL https://github.com/ggml-org/whisper.cpp/archive/refs/tags/v1.9.6.tar.gz
+    DOWNLOAD_EXTRACT_TIMESTAMP ON)
+  FetchContent_MakeAvailable(whisper)
+  set(BUILD_SHARED_LIBS ${_loggx_shared})
+  target_link_libraries(loggx_engine PRIVATE whisper)
+  target_compile_definitions(loggx_engine PRIVATE LOGGX_HAVE_WHISPER)
+  message(STATUS "LoggX: Automatische Untertitel aktiv (whisper.cpp)")
 endif()
 
 add_executable(loggx-license tools/loggx_license.cpp)

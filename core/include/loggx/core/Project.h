@@ -111,6 +111,7 @@ struct Title {
     double posY = 0.5;          // vertikale Mitte des Texts, 0..1
     double box = 0.0;           // Deckkraft eines Hintergrundbalkens 0..1
     bool shadow = true;
+    double outline = 0.0;       // schwarze Kontur, Anteil der Schriftgröße (0 = keine)
 };
 
 struct Note {

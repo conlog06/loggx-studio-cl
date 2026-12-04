@@ -13,6 +13,7 @@
 #include <QTimer>
 
 #include "AppController.h"
+#include "GpuGl.h"
 #include "MicRecorder.h"
 #include "TitleRenderer.h"
 #include "loggx/core/Midi.h"
@@ -413,4 +414,25 @@ bool AppController::openAudioInMusicEditor(const QString& path, double bpm) {
     emit fileChanged();
     setStatus(tr("„%1“ im Musik-Editor geöffnet").arg(QFileInfo(path).completeBaseName()));
     return true;
+}
+
+// ------------------------------------------------------------ Grafikkarte
+
+bool AppController::gpuRenderingOn() const { return loggx::gpuRendering(); }
+void AppController::setGpuRenderingOn(bool on) {
+    loggx::setGpuRendering(on);
+    QSettings().setValue(QStringLiteral("gpu/render"), on);
+    emit gpuChanged();
+    requestFrame();
+}
+bool AppController::hwDecodingOn() const { return loggx::hardwareDecoding(); }
+void AppController::setHwDecodingOn(bool on) {
+    loggx::setHardwareDecoding(on);
+    QSettings().setValue(QStringLiteral("gpu/decode"), on);
+    emit gpuChanged();
+}
+QString AppController::gpuName() const { return gpuRendererName(); }
+QString AppController::hwDecoderName() const {
+    static const QString name = QString::fromStdString(loggx::hardwareDecoderName());
+    return name;
 }

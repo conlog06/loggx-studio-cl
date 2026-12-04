@@ -20,18 +20,21 @@ jobs:
             qt6-base-dev qt6-declarative-dev qt6-multimedia-dev libgl1-mesa-dev \
             qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
             qml6-module-qtquick-dialogs qml6-module-qtquick-window qml6-module-qtquick-templates \
-            qml6-module-qtqml-workerscript qml6-module-qt-labs-folderlistmodel librtmidi-dev
+            qml6-module-qtqml-workerscript qml6-module-qt-labs-folderlistmodel librtmidi-dev \
+            xvfb libgl1-mesa-dri libegl-mesa0
       - name: KI-Testdaten (Modell und Song) aus dem Cache
         uses: actions/cache@v4
         with:
           path: ~/ki-test
-          key: ki-test-kuielab-vocals-v1
+          key: ki-test-kuielab-vocals-whisper-v2
       - name: ONNX Runtime und KI-Testdaten
         run: |
           tools/ci/fetch-ort.sh ${ORT_VERSION} linux-x64 $HOME/onnxruntime-linux-x64-${ORT_VERSION}
           mkdir -p ~/ki-test
           [ -f ~/ki-test/kuielab_a_vocals.onnx ] || curl -fsSL --retry 6 --retry-delay 10 --retry-all-errors -o ~/ki-test/kuielab_a_vocals.onnx https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/kuielab_a_vocals.onnx
           [ -f ~/ki-test/u2netp.onnx ] || curl -fsSL --retry 6 --retry-delay 10 --retry-all-errors -o ~/ki-test/u2netp.onnx https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx
+          [ -f ~/ki-test/ggml-base-q5_1.bin ] || curl -fsSL --retry 6 --retry-delay 10 --retry-all-errors -o ~/ki-test/ggml-base-q5_1.bin https://github.com/conlog06/loggx-studio-cl/releases/download/ki-modelle/ggml-base-q5_1.bin
+          [ -f ~/ki-test/jfk.wav ] || curl -fsSL --retry 6 --retry-delay 10 --retry-all-errors -o ~/ki-test/jfk.wav https://raw.githubusercontent.com/ggml-org/whisper.cpp/v1.9.6/samples/jfk.wav
           [ -f ~/ki-test/song.mp3 ] || curl -fsSL --retry 6 --retry-delay 10 --retry-all-errors -o ~/ki-test/song.mp3 https://raw.githubusercontent.com/deezer/spleeter/master/audio_example.mp3
           ls -la ~/ki-test
       - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DLOGGX_ONNXRUNTIME_DIR=$HOME/onnxruntime-linux-x64-${ORT_VERSION}
@@ -40,6 +43,7 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
           LOGGX_TEST_MODEL_DIR: /home/runner/ki-test
+          LOGGX_WHISPER_DIR: /home/runner/ki-test
         run: |
           ctest --test-dir build --output-on-failure && exit 0
           # Bei Absturz: Backtrace für die Fehlersuche
@@ -47,6 +51,12 @@ jobs:
             gdb -batch -ex run -ex "thread apply all bt 25" ./build/$t 2>&1 | tail -80 || true
           done
           exit 1
+      - name: GPU-Abgleich (OpenGL über Mesa/llvmpipe in Xvfb)
+        env:
+          QT_QPA_PLATFORM: xcb
+          LOGGX_TEST_GPU: "1"
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: xvfb-run -a -s "-screen 0 1280x1024x24" ./build/app/test_app
 
   # Engine-Tests im optimierten Build und mit Sanitizern (ohne Oberfläche).
   linux-checks:

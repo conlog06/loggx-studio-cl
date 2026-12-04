@@ -313,6 +313,56 @@ void testAv1() {
 }
 
 // Auto-Reframe 16:9 → 9:16: ein Objekt läuft von links nach rechts
+// Hardware-Dekodierung: gleiches Bild wie Software (Mac: VideoToolbox, Windows: D3D11VA).
+// Ohne Hardware greift der Software-Rückfall – auch das muss Bilder liefern.
+void testHardwareDecode(const fs::path& dir) {
+    const int w = 1280, h = 720;
+    for (int codec = 0; codec < 2; ++codec) {
+        ExportSettings s;
+        s.path = (dir / (codec ? "hw265.mp4" : "hw264.mp4")).string();
+        s.width = w;
+        s.height = h;
+        s.fpsNum = 25;
+        s.audio = false;
+        s.quality = 3;
+        s.codec = codec ? ExportSettings::Codec::H265 : ExportSettings::Codec::H264;
+        Exporter e;
+        std::string error;
+        if (!e.open(s, &error)) continue;   // H.265-Encoder fehlt: überspringen
+        std::vector<std::uint8_t> img(static_cast<std::size_t>(w) * h * 4);
+        for (int f = 0; f < 25; ++f) {
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x) {
+                    std::uint8_t* p = &img[(static_cast<std::size_t>(y) * w + x) * 4];
+                    p[0] = static_cast<std::uint8_t>((x + f * 8) % 256);
+                    p[1] = static_cast<std::uint8_t>(y * 255 / h);
+                    p[2] = static_cast<std::uint8_t>(((x / 64 + y / 64) % 2) * 200 + 20);
+                    p[3] = 255;
+                }
+            CHECK(e.writeVideoFrame(img.data()));
+        }
+        CHECK(e.finish(&error));
+        std::vector<std::uint8_t> sw, hw;
+        setHardwareDecoding(false);
+        {
+            VideoReader r;
+            CHECK(r.open(s.path) && !r.hardwareAccelerated());
+            CHECK(r.frameAt(500'000, 640, 360, sw));
+        }
+        setHardwareDecoding(true);
+        VideoReader r;
+        CHECK(r.open(s.path));
+        CHECK(r.frameAt(500'000, 640, 360, hw));
+        CHECK(r.frameAt(900'000, 640, 360, hw) && r.frameAt(100'000, 640, 360, hw) && r.frameAt(500'000, 640, 360, hw));   // vor und zurück
+        double diff = 0;
+        for (std::size_t i = 0; i < sw.size(); ++i) diff += std::abs(static_cast<int>(sw[i]) - static_cast<int>(hw[i]));
+        diff /= static_cast<double>(sw.size());
+        std::printf("Hardware-Dekodierung %s: %s (Gerät „%s“), Abweichung %.2f\n", codec ? "H.265" : "H.264",
+                    r.hardwareAccelerated() ? "aktiv" : "Software", hardwareDecoderName().c_str(), diff);
+        CHECK(diff < 3.0);
+    }
+}
+
 void testAutoReframe(const fs::path& dir) {
     const int w = 320, h = 180, fps = 25, frames = 100;
     ExportSettings s;
@@ -653,6 +703,7 @@ int main() {
     testAudioSync(dir);
     testMaskTracking(dir);
     testAutoReframe(dir);
+    testHardwareDecode(dir);
     testAv1();
     std::error_code ec;
     fs::remove_all(dir, ec);

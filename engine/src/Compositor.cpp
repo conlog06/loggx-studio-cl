@@ -3,12 +3,33 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <atomic>
+#include <functional>
+#include <mutex>
 #include <sstream>
 
 #include "ImageOps.h"
 #include "Parallel.h"
 
 namespace loggx {
+
+namespace {
+std::mutex g_gpuMutex;
+GpuBackendFactory g_gpuFactory;
+std::atomic<std::uint64_t> g_gpuGen{1};
+std::atomic<bool> g_gpuOn{true};
+}  // namespace
+
+void setGpuBackendFactory(GpuBackendFactory factory) {
+    std::lock_guard<std::mutex> lock(g_gpuMutex);
+    g_gpuFactory = std::move(factory);
+    ++g_gpuGen;
+}
+void setGpuRendering(bool on) {
+    g_gpuOn = on;
+    ++g_gpuGen;
+}
+bool gpuRendering() { return g_gpuOn.load(); }
 
 struct Compositor::Source {
     VideoReader reader;
@@ -79,7 +100,7 @@ void maskRow(const Mask& m, int y, int w, int h, std::vector<float>& out) {
 std::string titleKey(const Title& t, int w, int h) {
     std::ostringstream ss;
     ss << w << 'x' << h << '|' << t.text << '|' << t.font << '|' << t.size << '|' << t.color << '|'
-       << t.bold << '|' << t.align << '|' << t.posY << '|' << t.box << '|' << t.shadow;
+       << t.bold << '|' << t.align << '|' << t.posY << '|' << t.box << '|' << t.shadow << '|' << t.outline;
     return ss.str();
 }
 
@@ -103,6 +124,7 @@ void Compositor::render(TimeUs t, int w, int h, std::vector<std::uint8_t>& rgba)
         rgba[i + 3] = 255;
     }
     if (!m_project) return;
+    if (renderGpu(t, w, h, rgba)) return;
     const Project& project = *m_project;
 
     // Unterste Spur zuerst: die erste Spur der Liste liegt oben.
@@ -320,8 +342,67 @@ void Compositor::mixTransition(TransitionType type, double p, int w, int h) {
     }
 }
 
+// GPU-Weg: jede Spur als Ebene auf die Grafikkarte, dort Farbkorrektur,
+// Unschärfe, Transformation, Maske und Überblenden. Bilder mit Übergängen
+// rechnet (vorerst) die CPU. false = bitte auf der CPU rechnen.
+bool Compositor::renderGpu(TimeUs t, int w, int h, std::vector<std::uint8_t>& rgba) {
+    if (!g_gpuOn.load() || m_gpuBroken) return false;
+    const std::uint64_t gen = g_gpuGen.load();
+    if (gen != m_gpuFactoryGen) {   // Schalter/Fabrik geändert: neu anlegen
+        m_gpu.reset();
+        m_gpuTried = false;
+        m_gpuFactoryGen = gen;
+    }
+    if (!m_gpuTried) {
+        m_gpuTried = true;
+        GpuBackendFactory f;
+        {
+            std::lock_guard<std::mutex> lock(g_gpuMutex);
+            f = g_gpuFactory;
+        }
+        if (f) m_gpu = f();
+    }
+    if (!m_gpu) return false;
+    const Project& project = *m_project;
+    // Übergänge im Bild? Dann CPU.
+    for (const Track& track : project.tracks) {
+        if (track.kind != TrackKind::Video || track.muted) continue;
+        for (const Clip& clip : track.clips) {
+            if (t < clip.start || t >= clip.end()) continue;
+            const Clip* prev = project.previousAdjacent(track, clip);
+            const Clip* next = project.nextAdjacent(track, clip);
+            if (prev && clip.transition != TransitionType::None) {
+                const TimeUs d = std::min({clip.transitionDuration, prev->duration, clip.duration});
+                if (t < clip.start + d / 2) return false;
+            }
+            if (next && next->transition != TransitionType::None) {
+                const TimeUs d = std::min({next->transitionDuration, clip.duration, next->duration});
+                if (t >= next->start - d / 2) return false;
+            }
+            break;
+        }
+    }
+    if (!m_gpu->beginFrame(w, h)) {
+        m_gpuBroken = true;
+        return false;
+    }
+    for (auto track = project.tracks.rbegin(); track != project.tracks.rend(); ++track) {
+        if (track->kind != TrackKind::Video || track->muted) continue;
+        for (const Clip& clip : track->clips)
+            if (t >= clip.start && t < clip.end()) {
+                drawClip(clip, t, w, h, rgba, 1.0, m_gpu.get());
+                break;
+            }
+    }
+    if (!m_gpu->endFrame(rgba) || rgba.size() != static_cast<std::size_t>(w) * h * 4) {
+        m_gpuBroken = true;   // GPU weg (Treiber, Gerät): ab jetzt CPU
+        return false;
+    }
+    return true;
+}
+
 void Compositor::drawClip(const Clip& clip, TimeUs t, int w, int h, std::vector<std::uint8_t>& rgba,
-                          double extraOpacity) {
+                          double extraOpacity, GpuBackend* gpu) {
 
     // Blenden nur innerhalb des Clips auswerten (bei Übergängen wird über
     // das Ende hinaus gezeichnet).
@@ -395,16 +476,24 @@ void Compositor::drawClip(const Clip& clip, TimeUs t, int w, int h, std::vector<
     }
 
     // ---- Effekte auf der Ebene
-    if (!clip.color.isNeutral()) {
+    const Effects& fx = clip.fx;
+    const double blur = clip.valueAt("blur", t);
+    // Auf der GPU: Farbkorrektur (ohne LUT) und Unschärfe – aber nur, wenn die
+    // Reihenfolge der Effekte erhalten bleibt (nichts dazwischen/danach auf der CPU)
+    const bool cpuBetween = fx.chromaKey || fx.mirrorH || fx.mirrorV || fx.pixelate > 0.0;
+    const bool cpuAfterBlur = fx.sharpen > 0.0 || fx.glow > 0.0 || fx.rgbSplit > 0.0 || fx.sepia > 0.0 || fx.invert ||
+                              fx.vignette > 0.0 || fx.grain > 0.0;
+    const bool gpuGrade = gpu && !clip.color.isNeutral() && clip.color.lutPath.empty() && !cpuBetween && !cpuAfterBlur;
+    const bool gpuBlur = gpu && blur > 0.0 && !cpuAfterBlur;
+    if (!clip.color.isNeutral() && !gpuGrade) {
         std::shared_ptr<Lut3D> l = clip.color.lutPath.empty() ? nullptr : lut(clip.color.lutPath);
         applyColorGrade(m_layer, lw, lh, clip.color, l.get());
     }
-    const Effects& fx = clip.fx;
     if (fx.chromaKey) applyChromaKey(m_layer, lw, lh, fx);
     if (fx.mirrorH || fx.mirrorV) applyMirror(m_layer, lw, lh, fx.mirrorH, fx.mirrorV);
     if (fx.pixelate > 0.0) applyPixelate(m_layer, lw, lh, std::max(2, static_cast<int>(std::lround(fx.pixelate * 0.08 * lh))));
-    const double blur = clip.valueAt("blur", t);
-    if (blur > 0.0) applyBlur(m_layer, lw, lh, blur * h * lh / (baseH * scale));
+    const double blurRadius = blur > 0.0 ? blur * h * lh / (baseH * scale) : 0.0;
+    if (blur > 0.0 && !gpuBlur) applyBlur(m_layer, lw, lh, blurRadius);
     if (fx.sharpen > 0.0) applySharpen(m_layer, lw, lh, fx.sharpen);
     if (fx.glow > 0.0) applyGlow(m_layer, lw, lh, fx.glow);
     if (fx.rgbSplit > 0.0) applyRgbSplit(m_layer, lw, lh, static_cast<int>(std::lround(fx.rgbSplit * 0.015 * lw)));
@@ -428,6 +517,27 @@ void Compositor::drawClip(const Clip& clip, TimeUs t, int w, int h, std::vector<
     }
     const float op = static_cast<float>(opacity);
     const std::uint8_t* layer = m_layer.data();
+    if (gpu) {
+        GpuLayer L;
+        L.rgba = layer;
+        L.lw = lw;
+        L.lh = lh;
+        if (clip.kind == ClipKind::Title && !gpuGrade && blurRadius <= 0.0 && !fx.grain)
+            L.cacheKey = std::hash<std::string>()(clip.id + '|' + titleKey(clip.title, w, h)) | 1u;
+        L.cx = cx;
+        L.cy = cy;
+        L.outW = outW;
+        L.outH = outH;
+        L.angle = angle;
+        L.opacity = op;
+        L.masked = masked;
+        L.mask = mask;
+        L.grade = gpuGrade;
+        if (gpuGrade) L.color = clip.color;
+        L.blurRadius = gpuBlur ? blurRadius : 0.0;
+        gpu->drawLayer(L);
+        return;
+    }
 
     const bool axisAligned = std::abs(angle) < 1e-9 && std::abs(outW - lw) < 0.51 &&
                              std::abs(outH - lh) < 0.51;

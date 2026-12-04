@@ -9,6 +9,7 @@ Item {
     id: editRoot
     signal importRequested()
     signal multicamRequested()
+    signal subtitlesRequested()
     signal openPage(int page)
 
     TimelineMenu {
@@ -187,6 +188,15 @@ Item {
                         Button { text: qsTr("Lücke schließen"); flat: true; icon.name: "trash"; enabled: app.selectedClipId !== ""; onClicked: app.deleteSelected(true); ToolTip.text: qsTr("Löschen und nachfolgende Clips aufrücken (Umschalt+Entf)"); ToolTip.visible: hovered; ToolTip.delay: 600 }
                         Divider { Layout.leftMargin: 4; Layout.rightMargin: 4 }
                         IconButton { iconName: "text"; tip: qsTr("Titel am Abspielkopf einfügen (T)"); onClicked: app.addTitle() }
+                        Button {
+                            text: qsTr("Untertitel")
+                            icon.name: "sparkles"
+                            flat: true
+                            visible: app.subtitlesAvailable
+                            onClicked: editRoot.subtitlesRequested()
+                            ToolTip.visible: hovered
+                            ToolTip.text: qsTr("Sprache automatisch erkennen und als Untertitel einfügen (offline)")
+                        }
                         IconButton { iconName: "piano"; tip: qsTr("Leeren MIDI-Clip (4 Takte) auf der Instrumentspur anlegen"); onClicked: app.addMidiClip() }
                         IconButton {
                             iconName: "layers"

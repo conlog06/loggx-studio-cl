@@ -491,6 +491,185 @@ bool AppController::autoReframe(int width, int height, bool onlySelected, int mo
     return true;
 }
 
+// ------------------------------------------------------------ Untertitel
+
+namespace {
+
+const char* const kWhisperIds[] = {"whisper-base", "whisper-small", "whisper-turbo"};
+
+// Aussehen und Aufteilung je Stil, passend zum Bildformat
+std::pair<Title, CaptionStyle> subtitleLook(int style, int width, int height) {
+    const bool portrait = height > width;
+    Title t;
+    t.shadow = false;
+    CaptionStyle cs;
+    if (style == 0) {   // Klassisch: unten, halbtransparenter Balken, 2 Zeilen
+        t.size = portrait ? 0.03 : 0.05;
+        t.posY = portrait ? 0.78 : 0.86;
+        t.box = 0.6;
+        t.bold = false;
+        cs.maxChars = portrait ? 26 : 42;
+        cs.maxLines = 2;
+    } else {            // Reels: 1–3 Wörter, groß, fett, Kontur
+        t.size = portrait ? 0.048 : 0.085;
+        t.posY = portrait ? 0.68 : 0.78;
+        t.outline = 0.16;
+        t.bold = true;
+        if (style == 2) t.color = 0xFFFFD60A;
+        cs.maxChars = portrait ? 16 : 22;
+        cs.maxLines = 1;
+        cs.maxWords = 3;
+        cs.upper = true;
+        cs.minDuration = 250'000;
+        cs.maxDuration = 2 * kSecond;
+    }
+    return {t, cs};
+}
+
+}  // namespace
+
+bool AppController::subtitlesAvailable() const { return transcribeAvailable(); }
+
+QVariantList AppController::subtitleModels() const {
+    QVariantList list;
+    for (const StemModelInfo& m : transcribeModels())
+        list << QVariantMap{{QStringLiteral("id"), qstr(m.id)},
+                            {QStringLiteral("name"), qstr(m.name)},
+                            {QStringLiteral("mb"), static_cast<int>(m.bytes / 1000000)},
+                            {QStringLiteral("ready"), m_models->isReady(m)}};
+    return list;
+}
+
+int AppController::subtitleCount() const { return static_cast<int>(projectCaptions(m_project).size()); }
+
+bool AppController::autoSubtitles(int style, const QString& language, int quality, bool onlySelected, bool translate) {
+    if (m_task) return false;
+    if (!transcribeAvailable()) {
+        setStatus(tr("Diese Version wurde ohne Spracherkennung gebaut"));
+        return false;
+    }
+    struct Src {
+        std::string clipId, path;
+        TimeUs from, to;
+    };
+    std::vector<Src> srcs;
+    for (const Track& tr : m_project.tracks) {
+        if (tr.muted) continue;
+        for (const Clip& c : tr.clips) {
+            if (c.kind != ClipKind::Media || c.audioOff || !c.bgOf.empty()) continue;
+            const MediaAsset* a = m_project.findAsset(c.assetId);
+            if (!a || !a->hasAudio) continue;
+            if (onlySelected && c.id != str(m_selected)) continue;
+            const double speed = c.speed > 0 ? c.speed : 1.0;
+            srcs.push_back({c.id, a->path, c.in, c.in + static_cast<TimeUs>(static_cast<double>(c.duration) * speed)});
+        }
+    }
+    if (srcs.empty()) {
+        setStatus(onlySelected ? tr("Erst einen Clip mit Ton wählen") : tr("Keine Clips mit Ton im Projekt"));
+        return false;
+    }
+    quality = std::clamp(quality, 0, 2);
+    const QString modelId = QString::fromLatin1(kWhisperIds[quality]);
+    const std::string lang = language.isEmpty() ? std::string("auto") : str(language);
+    ensureModels({modelId}, [this, srcs, modelId, lang, style, translate] {
+        const std::string modelPath = str(m_models->pathFor(*findStemModel(str(modelId))));
+        auto snapshot = std::make_shared<const Project>(m_project);
+        auto segments = std::make_shared<std::vector<TranscriptSegment>>();
+        auto info = std::make_shared<std::pair<std::string, std::string>>();   // Sprache, Fehler
+        runTask(tr("Untertitel werden erkannt …"),
+                [srcs, modelPath, lang, translate, snapshot, segments, info](const std::function<void(double)>& progress,
+                                                                            const std::atomic<bool>& cancel) {
+                    for (std::size_t i = 0; i < srcs.size() && !cancel.load(); ++i) {
+                        TranscribeOptions o;
+                        o.language = lang;
+                        o.translate = translate;
+                        o.from = srcs[i].from;
+                        o.to = srcs[i].to;
+                        const TranscribeResult r = transcribe(srcs[i].path, modelPath, o, [&](double p) {
+                            progress((static_cast<double>(i) + p) / static_cast<double>(srcs.size()));
+                            return !cancel.load();
+                        });
+                        if (!r.ok) {
+                            if (!r.cancelled) info->second = r.error;
+                            continue;
+                        }
+                        if (info->first.empty()) info->first = r.language;
+                        const Clip* c = snapshot->findClip(srcs[i].clipId);
+                        if (!c) continue;
+                        auto mapped = segmentsOnTimeline(*c, r.segments);
+                        segments->insert(segments->end(), mapped.begin(), mapped.end());
+                    }
+                    std::sort(segments->begin(), segments->end(),
+                              [](const TranscriptSegment& a, const TranscriptSegment& b) { return a.start < b.start; });
+                },
+                [this, segments, info, style] {
+                    if (segments->empty()) {
+                        setStatus(info->second.empty() ? tr("Keine Sprache erkannt") : qstr(info->second));
+                        return;
+                    }
+                    const auto [look, cs] = subtitleLook(style, m_project.width, m_project.height);
+                    const auto caps = buildCaptions(*segments, cs);
+                    m_lastSegments = *segments;
+                    apply([&](Project& p) {
+                        applyCaptions(p, caps, look);
+                        return true;
+                    });
+                    setStatus(tr("%1 Untertitel erstellt (Sprache: %2) – Text anklicken zum Korrigieren").arg(caps.size()).arg(qstr(info->first)));
+                });
+    }, [this](const QString& error) { setStatus(tr("Sprachmodell nicht verfügbar: %1").arg(error)); });
+    return true;
+}
+
+bool AppController::restyleSubtitles(int style) {
+    // Neu aufteilen geht nur mit den Wortzeiten der letzten Erkennung; sonst nur Aussehen ändern
+    const auto [look, cs] = subtitleLook(style, m_project.width, m_project.height);
+    std::vector<Caption> caps;
+    if (!m_lastSegments.empty()) caps = buildCaptions(m_lastSegments, cs);
+    else caps = projectCaptions(m_project);
+    if (caps.empty()) return false;
+    apply([&](Project& p) {
+        applyCaptions(p, caps, look);
+        return true;
+    });
+    return true;
+}
+
+bool AppController::exportSubtitles(const QString& path) {
+    const auto caps = projectCaptions(m_project);
+    QString file = path.startsWith(QStringLiteral("file:")) ? QUrl(path).toLocalFile() : path;
+    if (caps.empty() || file.isEmpty()) {
+        setStatus(tr("Keine Untertitel im Projekt"));
+        return false;
+    }
+    if (!file.endsWith(QStringLiteral(".srt"), Qt::CaseInsensitive)) file += QStringLiteral(".srt");
+    QFile f(file);
+    if (!f.open(QIODevice::WriteOnly)) return false;
+    const std::string srt = captionsToSrt(caps);
+    f.write(srt.data(), static_cast<qint64>(srt.size()));
+    setStatus(tr("%1 Untertitel als SRT gespeichert").arg(caps.size()));
+    return true;
+}
+
+bool AppController::importSubtitles(const QString& path, int style) {
+    const QString file = path.startsWith(QStringLiteral("file:")) ? QUrl(path).toLocalFile() : path;
+    QFile f(file);
+    if (!f.open(QIODevice::ReadOnly)) return false;
+    const QByteArray data = f.readAll();
+    const auto caps = parseSrt(std::string(data.constData(), static_cast<std::size_t>(data.size())));
+    if (caps.empty()) {
+        setStatus(tr("Keine Untertitel in der Datei gefunden"));
+        return false;
+    }
+    m_lastSegments.clear();
+    const auto look = subtitleLook(style, m_project.width, m_project.height).first;
+    apply([&](Project& p) {
+        applyCaptions(p, caps, look);
+        return true;
+    });
+    setStatus(tr("%1 Untertitel importiert").arg(caps.size()));
+    return true;
+}
+
 // ------------------------------------------------------------ Multicam
 
 bool AppController::createMulticam(const QStringList& assetIds) {

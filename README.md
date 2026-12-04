@@ -2,7 +2,7 @@
 
 Videoschnitt, Musikbearbeitung und Auflegen in einem Programm – für macOS und Windows 11 (Linux läuft ebenfalls). (Bis 0.6 hieß das Programm „LoggX Studio“; Projekte, Einstellungen und die DJ-Bibliothek bleiben erhalten.)
 
-Dieses Repository enthält die **MVP-Vorschau 0.19**: Auto-Reframe „Alles zeigen“ mit unscharfem Hintergrund, Vorlagen-Marktplatz, KI-Stems mit HTDemucs v4, flüssigere DJ-Übergänge mit Auto-Mix und Takt-Wellenformen wie rekordbox, KI-Freistellung, AV1-Videos, Performance-Pads wie bei rekordbox (Pad FX, Stems am FLX4), HDR-Export (HLG), AV1-Export, Masken-Tracking, KI-Freistellung, Auto-Reframe, Multicam, RAW-Fotos, Audio-Plugins (CLAP/VST3/AU), Vorlagen-Pakete, Mastering-Assistent, Auto-Update; DJ als eigener Modus mit **Pioneer DDJ-FLX4** und MIDI-Learn, Sampler, Key Shift/Key Sync, neue Tempo-Erkennung, Einstellungen, Rechtsklick-Menüs, außerdem Startbildschirm, neues Design, Video- **und reine Musikprojekte**, Übergänge, Beat-Erkennung, Aufnahme per Tastatur oder MIDI-Keyboard, Audio-/Stem-/MIDI-Export und ein Lizenzsystem mit Admin-Bereich. Fertig ist das Produkt noch nicht (siehe „Was noch fehlt“).
+Dieses Repository enthält die **MVP-Vorschau 0.20**: automatische Untertitel (Whisper, offline), Rechnen auf der Grafikkarte (OpenGL-Effekte, Hardware-Dekodierung), Auto-Reframe „Alles zeigen“ mit unscharfem Hintergrund, Vorlagen-Marktplatz, KI-Stems mit HTDemucs v4, flüssigere DJ-Übergänge mit Auto-Mix und Takt-Wellenformen wie rekordbox, KI-Freistellung, AV1-Videos, Performance-Pads wie bei rekordbox (Pad FX, Stems am FLX4), HDR-Export (HLG), AV1-Export, Masken-Tracking, KI-Freistellung, Auto-Reframe, Multicam, RAW-Fotos, Audio-Plugins (CLAP/VST3/AU), Vorlagen-Pakete, Mastering-Assistent, Auto-Update; DJ als eigener Modus mit **Pioneer DDJ-FLX4** und MIDI-Learn, Sampler, Key Shift/Key Sync, neue Tempo-Erkennung, Einstellungen, Rechtsklick-Menüs, außerdem Startbildschirm, neues Design, Video- **und reine Musikprojekte**, Übergänge, Beat-Erkennung, Aufnahme per Tastatur oder MIDI-Keyboard, Audio-/Stem-/MIDI-Export und ein Lizenzsystem mit Admin-Bereich. Fertig ist das Produkt noch nicht (siehe „Was noch fehlt“).
 
 ![Startbildschirm](docs/start.png)
 
@@ -127,6 +127,23 @@ Dieses Repository enthält die **MVP-Vorschau 0.19**: Auto-Reframe „Alles zeig
 | **Lizenz & Admin** | |
 | ![Admin](docs/admin.png) | |
 
+## Automatische Untertitel
+
+Schnitt → **Untertitel**: LXStudio erkennt die Sprache im Ton (offline mit [whisper.cpp](https://github.com/ggml-org/whisper.cpp), OpenAI Whisper, MIT) und legt die Untertitel als normale Titel auf eine eigene Spur ganz oben – anklicken, korrigieren, verschieben.
+
+- **Stile:** Klassisch (unten, 2 Zeilen, Balken), Reels (1–3 Wörter, groß, fett, Kontur – weiß oder gelb); Zeilenumbrüche bevorzugt an Satzzeichen, Größe passt sich an Hoch-/Querformat an. „Stil übernehmen“ setzt vorhandene Untertitel neu.
+- **Sprachen:** automatisch erkennen oder fest (Deutsch, Englisch, Türkisch, Spanisch, …); optional ins Englische übersetzen.
+- **Genauigkeit:** Schnell (Whisper Base, 60 MB), Genau (Small, 190 MB, Standard), Beste Qualität (Large v3 Turbo, 574 MB) – einmalig geladen aus dem Release „ki-modelle“, mit Prüfsumme. Am Mac rechnet Whisper über Metal auf der Grafikkarte.
+- **SRT** speichern und laden (z. B. für YouTube).
+
+## Rechnen auf der Grafikkarte
+
+Einstellungen → Allgemein → *Grafikkarte*:
+
+- **Videos auf der Grafikkarte dekodieren:** H.264, H.265/HEVC, VP9 … über VideoToolbox (Mac), D3D11VA (Windows) bzw. VAAPI (Linux) – bei 4K die größte Entlastung. Klappt es bei einem Video nicht, dekodiert automatisch die CPU.
+- **Effekte auf der Grafikkarte (OpenGL 3.3):** Farbkorrektur, Unschärfe, Skalieren, Drehen, Masken, Deckkraft und das Zusammensetzen der Spuren – für Vorschau und Export. Effekte, die es (noch) nur auf der CPU gibt (LUT, Chroma Key, Korn, Glühen …), und Bilder mit Übergängen rechnet weiter die CPU. Ein Test vergleicht GPU- und CPU-Bild Pixel für Pixel.
+- Nur ein Software-Renderer vorhanden (VM, Remote-Desktop)? Dann bleibt die Option aus – die CPU ist dort schneller.
+
 ## Vorlagen-Marktplatz
 
 Ohne eigenen Server, komplett über GitHub:
@@ -140,7 +157,7 @@ Ohne eigenen Server, komplett über GitHub:
 
 | Phase | Inhalt |
 | --- | --- |
-| MVP (Rest) | GPU-Rendering (Metal / DirectX 12) – bis dahin rechnet alles auf der CPU; Online-Konten und Lizenzprüfung über einen Server |
+| MVP (Rest) | GPU: restliche Effekte (LUT, Chroma Key, Korn …) und Übergänge auf der Grafikkarte, Metal/DirectX 12 statt OpenGL; Online-Konten und Lizenzprüfung über einen Server |
 | 1.0 | HDR mit echtem HDR-Material (PQ, Farbkorrektur in HDR), Web-Admin-Dashboard für Konten/Lizenzen (braucht einen Server) |
 | Ausbau | RAW-Video (BRAW/R3D brauchen Hersteller-SDKs); Marktplatz mit Bewertungen/Bezahl-Vorlagen (braucht einen Server) |
 
@@ -148,7 +165,7 @@ Schon erledigt aus 1.0/Ausbau: ProRes 422 HQ/4444 und 8K-Export, HDR-Export (HLG
 
 Bekannte Grenzen:
 
-- Bilder werden auf der CPU berechnet (alle Kerne). Beim Abspielen verkleinert „Auto“ die Vorschau bei Bedarf; 4K-Material und viele Effekte können ruckeln. Angehalten ist die Vorschau so scharf wie das Fenster.
+- Ohne passende Grafikkarte werden Bilder auf der CPU berechnet (alle Kerne). Beim Abspielen verkleinert „Auto“ die Vorschau bei Bedarf; 4K-Material und viele Effekte können ruckeln. Angehalten ist die Vorschau so scharf wie das Fenster.
 - Die Mikrofon-Aufnahme gleicht die Latenz des Audiogeräts noch nicht aus (bei großen Puffern liegt sie minimal zu spät). Ein 8K-Export ist langsam und braucht rund 4 GB Arbeitsspeicher.
 - Die Tempo-Erkennung (spektraler Fluss, feine Rastersuche über den ganzen Track und den ganzen BPM-Bereich, Bereich wie rekordbox 70–180 BPM einstellbar) erwartet ein gleichmäßiges Tempo (keine Tempowechsel im Stück). Bei halb/doppelt erkannten Tempi hilft ×2 / ÷2, bei Live-Aufnahmen TAP.
 - Die KI-Trennung rechnet auf der CPU: grob 0,3–1× Echtzeit je nach Rechner und Stufe (ein 3-Minuten-Song braucht also etwa 1–10 Minuten). GPU-Beschleunigung fehlt noch.

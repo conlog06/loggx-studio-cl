@@ -1417,6 +1417,52 @@ void testDemucs() {
     }
 }
 
+// Untertitel: Zeilenaufteilung, SRT hin und zurück; mit LOGGX_WHISPER_DIR
+// (Modell + jfk.wav) echte Spracherkennung.
+void testCaptions() {
+    std::vector<TranscriptSegment> segs(2);
+    segs[0].text = "Hallo zusammen, heute zeige ich euch etwas.";
+    const char* w0[] = {"Hallo", "zusammen,", "heute", "zeige", "ich", "euch", "etwas."};
+    for (int i = 0; i < 7; ++i) segs[0].words.push_back({w0[i], i * 400'000LL, i * 400'000LL + 350'000});
+    segs[1].text = "Über Größe.";
+    segs[1].words = {{"Über", 5'000'000, 5'400'000}, {"Größe.", 5'400'000, 6'000'000}};
+    CaptionStyle classic;
+    auto caps = buildCaptions(segs, classic);
+    CHECK(caps.size() == 2);   // Pause > 0,7 s trennt
+    std::string flat = caps[0].text;
+    std::replace(flat.begin(), flat.end(), '\n', ' ');
+    CHECK(flat == "Hallo zusammen, heute zeige ich euch etwas." && caps[0].text.find('\n') != std::string::npos);
+    CaptionStyle reels;
+    reels.maxChars = 16;
+    reels.maxLines = 1;
+    reels.maxWords = 3;
+    reels.upper = true;
+    reels.minDuration = 0;
+    auto short_ = buildCaptions(segs, reels);
+    CHECK(short_.size() >= 4 && short_[0].text == "HALLO ZUSAMMEN,");
+    CHECK(short_[1].text == "HEUTE ZEIGE ICH");
+    CHECK(short_.back().text == "ÜBER GRÖSSE." || short_.back().text == "ÜBER GRÖßE.");
+    for (std::size_t i = 0; i + 1 < short_.size(); ++i) CHECK(short_[i].end <= short_[i + 1].start);
+    const std::string srt = captionsToSrt(caps);
+    CHECK(srt.find("00:00:00,000 --> ") != std::string::npos);
+    auto back = parseSrt("\xEF\xBB\xBF" + srt);
+    CHECK(back.size() == caps.size() && back[1].text == caps[1].text && back[1].start == caps[1].start);
+    const char* dir = std::getenv("LOGGX_WHISPER_DIR");
+    if (!dir || !transcribeAvailable()) return;
+    TranscribeOptions o;
+    o.language = "en";
+    const auto t0 = std::chrono::steady_clock::now();
+    const auto r = transcribe(std::string(dir) + "/jfk.wav", std::string(dir) + "/ggml-base-q5_1.bin", o);
+    std::string all;
+    for (const auto& s : r.segments) all += s.text + " ";
+    std::printf("Whisper (%.1f s, %s): %s\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(),
+                r.language.c_str(), all.c_str());
+    CHECK(r.ok && all.find("ask not what your country can do for you") != std::string::npos);
+    CHECK(!r.segments.empty() && !r.segments[0].words.empty() && r.segments[0].words[0].start < 1'000'000);
+    const auto cap = buildCaptions(r.segments, reels);
+    for (const auto& c : cap) std::printf("  %5.2f–%5.2f %s\n", c.start / 1e6, c.end / 1e6, c.text.c_str());
+}
+
 void testMulticam() {
     using loggx::Project;
     Project p = Project::createDefault();
@@ -1590,6 +1636,7 @@ int main() {
     testMulticam();
     testDjTransitions();
     testDemucs();
+    testCaptions();
     testPluginHost();
     testTempoDetection();
     testAi(dir);

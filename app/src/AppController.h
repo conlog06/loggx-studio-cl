@@ -113,7 +113,16 @@ class AppController : public QObject {
     Q_PROPERTY(int separationMethod READ separationMethod WRITE setSeparationMethod NOTIFY workChanged)
     // KI-Modelle: Liste mit Status, automatischer Download im Hintergrund
     Q_PROPERTY(QVariantList aiModels READ aiModels NOTIFY modelsChanged)
+    // Automatische Untertitel (whisper.cpp)
+    Q_PROPERTY(bool subtitlesAvailable READ subtitlesAvailable CONSTANT)
+    Q_PROPERTY(QVariantList subtitleModels READ subtitleModels NOTIFY modelsChanged)
+    Q_PROPERTY(int subtitleCount READ subtitleCount NOTIFY projectChanged)
     Q_PROPERTY(bool aiAutoDownload READ aiAutoDownload WRITE setAiAutoDownload NOTIFY modelsChanged)
+    // Grafikkarte: Effekte/Zusammensetzen (OpenGL) und Video-Dekodierung
+    Q_PROPERTY(bool gpuRendering READ gpuRenderingOn WRITE setGpuRenderingOn NOTIFY gpuChanged)
+    Q_PROPERTY(bool hwDecoding READ hwDecodingOn WRITE setHwDecodingOn NOTIFY gpuChanged)
+    Q_PROPERTY(QString gpuName READ gpuName CONSTANT)
+    Q_PROPERTY(QString hwDecoderName READ hwDecoderName CONSTANT)
     Q_PROPERTY(QString aiModelFolder READ aiModelFolder CONSTANT)
     // Allgemein: Start, Sicherung
     Q_PROPERTY(int startMode READ startMode WRITE setStartMode NOTIFY generalChanged)       // 0 Start, 1 letztes Projekt, 2 DJ
@@ -321,6 +330,15 @@ public:
     // mode: 0 Füllen (Rand wird abgeschnitten), 1 Ausgewogen, 2 Alles zeigen
     // (bei 1 und 2 füllt eine unscharfe Kopie des Clips den freien Rand)
     Q_INVOKABLE bool autoReframe(int width, int height, bool onlySelected, int mode = 0);
+    // style: 0 Klassisch (unten, Balken), 1 Reels (wenige Wörter, groß, Kontur), 2 Reels Gelb
+    // quality: 0 schnell, 1 genau, 2 beste; language: "auto", "de", "en", …
+    bool subtitlesAvailable() const;
+    QVariantList subtitleModels() const;
+    int subtitleCount() const;
+    Q_INVOKABLE bool autoSubtitles(int style, const QString& language, int quality, bool onlySelected, bool translate = false);
+    Q_INVOKABLE bool restyleSubtitles(int style);
+    Q_INVOKABLE bool exportSubtitles(const QString& path);
+    Q_INVOKABLE bool importSubtitles(const QString& path, int style = 0);
     // KI-Freistellung: 0 schnell (mitgeliefert), 1 Personen beste Qualität (Download)
     Q_INVOKABLE int cutoutQuality() const;
     Q_INVOKABLE void setCutoutQuality(int q);
@@ -335,6 +353,12 @@ public:
     int separationMethod() const { return m_separationMethod; }
     QVariantList aiModels() const;
     bool aiAutoDownload() const { return m_aiAutoDownload; }
+    bool gpuRenderingOn() const;
+    void setGpuRenderingOn(bool on);
+    bool hwDecodingOn() const;
+    void setHwDecodingOn(bool on);
+    QString gpuName() const;
+    QString hwDecoderName() const;
     void setAiAutoDownload(bool on);
     QString aiModelFolder() const;
     Q_INVOKABLE void downloadAllModels();
@@ -424,6 +448,7 @@ signals:
     void multicamChanged();
     void pluginsChanged();
     void templatesChanged();
+    void gpuChanged();
     void marketChanged();
     void selectionChanged();
     void clipChanged();
@@ -455,6 +480,7 @@ private:
     QString m_marketError, m_marketBusy;
     QString m_marketBase = QStringLiteral("https://github.com/conlog06/loggx-studio-cl/releases/download/marktplatz/");
     QNetworkAccessManager* m_marketNet = nullptr;
+    std::vector<loggx::TranscriptSegment> m_lastSegments;   // Wortzeiten der letzten Erkennung
     template <typename Fn>
     bool apply(Fn&& fn);
     void publish();
