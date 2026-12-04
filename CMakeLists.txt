@@ -205,7 +205,11 @@ if(LOGGX_WITH_WHISPER)
     set(GGML_METAL_EMBED_LIBRARY ON CACHE BOOL "" FORCE)
   endif()
   set(_loggx_shared ${BUILD_SHARED_LIBS})
+  # whisper.cpp setzt BUILD_SHARED_LIBS per option() (unter Windows sonst DLLs):
+  # mit CMP0077=NEW gilt unsere Vorgabe „statisch“
+  set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
   set(BUILD_SHARED_LIBS OFF)
+  set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)   # alle eigenen Bibliotheken sind ausdrücklich STATIC
   FetchContent_Declare(whisper
     URL https://github.com/ggml-org/whisper.cpp/archive/refs/tags/v1.9.6.tar.gz
     DOWNLOAD_EXTRACT_TIMESTAMP ON)
