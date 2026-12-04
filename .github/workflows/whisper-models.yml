@@ -1,0 +1,33 @@
+name: Whisper-Modelle
+
+# Spiegelt die Whisper-Modelle (OpenAI Whisper, MIT; GGML-Format von
+# whisper.cpp) in den Release „ki-modelle“, damit LXStudio sie von dort
+# mit Prüfsumme laden kann.
+on:
+  workflow_dispatch:
+  push:
+    branches: [prototyp, main]
+    paths: [".github/workflows/whisper-models.yml"]
+
+jobs:
+  whisper:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Laden
+        run: |
+          mkdir -p out
+          base=https://huggingface.co/ggerganov/whisper.cpp/resolve/main
+          for m in ggml-base-q5_1.bin ggml-small-q5_1.bin ggml-large-v3-turbo-q5_0.bin; do
+            curl -fL --retry 5 --retry-delay 10 -o out/$m "$base/$m"
+          done
+          (cd out && sha256sum * | tee WHISPER-SHA256SUMS.txt)
+          ls -la out
+      - name: Hochladen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view ki-modelle >/dev/null 2>&1 || gh release create ki-modelle --title "KI-Modelle für LXStudio" --notes "KI-Modelle" --latest=false
+          gh release upload ki-modelle out/* --clobber
