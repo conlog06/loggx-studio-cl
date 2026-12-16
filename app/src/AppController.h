@@ -353,6 +353,10 @@ public:
     // Pausen (und optional „äh“/„ähm“) aus den Clips mit Ton schneiden – alle Spuren rücken nach.
     // thresholdDb 0 = automatisch
     Q_INVOKABLE bool removePauses(double minPauseSec, double keepSec, double thresholdDb, bool fillers, bool onlySelected);
+    // Musik leiser, wenn gesprochen wird: musicTracks = Spur-Indizes der Musik (leer = automatisch:
+    // alle Tonspuren außer „Aufnahme/Sprache/Stimme/Voice“), Sprache kommt von allen anderen Clips mit Ton
+    Q_INVOKABLE bool autoDuck(const QVariantList& musicTracks, double duckDb, double attackSec, double releaseSec);
+    Q_INVOKABLE QVariantList duckDefaultMusicTracks() const;
     Q_INVOKABLE bool exportSubtitles(const QString& path);
     Q_INVOKABLE bool importSubtitles(const QString& path, int style = 0);
     // KI-Freistellung: 0 schnell (mitgeliefert), 1 Personen beste Qualität (Download)

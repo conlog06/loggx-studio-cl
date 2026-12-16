@@ -602,6 +602,24 @@ int main(int argc, char** argv) {
             CHECK(std::abs((before - q.duration()) - 1.0) < 0.06);
             q.undo();
             CHECK(std::abs(q.duration() - before) < 0.01);
+            // Ducking: Musik (Sinus) auf eigener Spur „Musik“ unter der Sprache
+            q.addTrack(false);
+            int ti = -1;
+            for (int i = 0; i < static_cast<int>(q.project().tracks.size()); ++i)
+                if (q.project().tracks[static_cast<std::size_t>(i)].kind == loggx::TrackKind::Audio && q.project().tracks[static_cast<std::size_t>(i)].clips.empty()) ti = i;
+            CHECK(ti >= 0 && q.renameTrack(ti, QStringLiteral("Musik")));
+            q.dropFiles({QUrl::fromLocalFile(wav)}, ti, 0.0);
+            CHECK(waitFor([&] { return !q.project().tracks[static_cast<std::size_t>(ti)].clips.empty(); }, 10000));
+            const std::string musicId = q.project().tracks[static_cast<std::size_t>(ti)].clips.empty() ? std::string() : q.project().tracks[static_cast<std::size_t>(ti)].clips.front().id;
+            CHECK(!musicId.empty());
+            CHECK(q.duckDefaultMusicTracks().contains(ti));
+            CHECK(q.autoDuck({ti}, -12.0, 0.15, 0.4));
+            CHECK(waitFor([&] { return !q.working() && q.project().findClip(musicId) && q.project().findClip(musicId)->keys.count("gainDb"); }, 30000));
+            const loggx::Clip* mc = q.project().findClip(musicId);
+            if (mc) {
+                std::printf("Ducking: %.1f dB bei Sprache, %.1f dB in der Pause\n", mc->valueAt("gainDb", 500'000), mc->valueAt("gainDb", 2'000'000));
+                CHECK(mc->valueAt("gainDb", 500'000) < -11.0 && mc->valueAt("gainDb", 2'000'000) > -1.0);
+            }
             q.discardRecovery();
         }
         // Echte Erkennung, wenn Modell + Sprachprobe da sind (LOGGX_WHISPER_DIR)

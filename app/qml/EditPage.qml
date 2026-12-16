@@ -11,6 +11,7 @@ Item {
     signal multicamRequested()
     signal subtitlesRequested()
     signal pausesRequested()
+    signal duckRequested()
     signal openPage(int page)
 
     TimelineMenu {
@@ -205,6 +206,14 @@ Item {
                             onClicked: editRoot.pausesRequested()
                             ToolTip.visible: hovered
                             ToolTip.text: qsTr("Pausen und „äh“ automatisch rausschneiden – alle Spuren rücken nach")
+                        }
+                        Button {
+                            text: qsTr("Ducking")
+                            icon.name: "music"
+                            flat: true
+                            onClicked: editRoot.duckRequested()
+                            ToolTip.visible: hovered
+                            ToolTip.text: qsTr("Musik automatisch leiser, sobald jemand spricht")
                         }
                         IconButton { iconName: "piano"; tip: qsTr("Leeren MIDI-Clip (4 Takte) auf der Instrumentspur anlegen"); onClicked: app.addMidiClip() }
                         IconButton {

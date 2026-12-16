@@ -1512,6 +1512,20 @@ void testSilences(const fs::path& dir) {
         CHECK(clicks.size() == 6);
         if (!clicks.empty()) CHECK(std::abs(clicks[0] - (0.3 + lat)) < 0.002);
     }
+    // Ducking: Sprache 2–4 s und 4,5–6 s (Lücke wird überbrückt), Musikclip 0–10 s bei 0 dB
+    {
+        CHECK(speechRanges({{1'000'000, 2'000'000}}, 0, 3'000'000).size() == 2);
+        const auto keys = duckingKeys({{2'000'000, 4'000'000}, {4'500'000, 6'000'000}}, 0, 10'000'000, 0.0, -12.0, 150'000, 400'000);
+        Clip m;
+        m.start = 0;
+        m.duration = 10'000'000;
+        m.keys["gainDb"] = keys;
+        CHECK(std::abs(m.valueAt("gainDb", 1'000'000)) < 0.01);
+        CHECK(std::abs(m.valueAt("gainDb", 3'000'000) + 12.0) < 0.01);
+        CHECK(std::abs(m.valueAt("gainDb", 4'250'000) + 12.0) < 0.01);   // kurze Lücke: bleibt leise
+        CHECK(std::abs(m.valueAt("gainDb", 6'200'000) + 6.0) < 0.1);     // Hälfte der Rückkehr
+        CHECK(std::abs(m.valueAt("gainDb", 8'000'000)) < 0.01);
+    }
     // Füllwörter aus dem Transkript
     CHECK(isFillerWord(" Äh,") && isFillerWord("ähm") && isFillerWord("Um") && !isFillerWord("Ähnlich") && !isFillerWord("um's"));
     o.fillers = true;

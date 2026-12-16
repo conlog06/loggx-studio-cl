@@ -470,4 +470,51 @@ std::vector<double> findClicks(const float* mono, std::size_t frames, int rate, 
     return out;
 }
 
+std::vector<TimeRange> speechRanges(const std::vector<TimeRange>& silences, TimeUs from, TimeUs to) {
+    std::vector<TimeRange> out;
+    TimeUs pos = from;
+    for (const auto& s : silences) {
+        if (s.start > pos) out.push_back({pos, s.start});
+        pos = std::max(pos, s.end);
+    }
+    if (to > pos) out.push_back({pos, to});
+    return out;
+}
+
+std::vector<Keyframe> duckingKeys(const std::vector<TimeRange>& speechIn, TimeUs clipStart, TimeUs clipEnd, double baseDb, double duckDb,
+                                  TimeUs attack, TimeUs release, TimeUs mergeGap) {
+    // Sprache zusammenfassen: kurze Lücken überbrücken, Kurzes (< 0,2 s) ignorieren
+    std::vector<TimeRange> sp;
+    for (const auto& r : speechIn) {
+        if (r.end - r.start < 200'000) continue;
+        if (!sp.empty() && r.start - sp.back().end < mergeGap) sp.back().end = std::max(sp.back().end, r.end);
+        else sp.push_back(r);
+    }
+    std::vector<Keyframe> keys;
+    const double low = baseDb + duckDb;
+    auto add = [&](TimeUs t, double v) {
+        t = std::clamp(t, clipStart, clipEnd) - clipStart;
+        if (!keys.empty() && t <= keys.back().t) {
+            keys.back().value = std::min(keys.back().value, v);   // überlappend: leiser gewinnt
+            return;
+        }
+        keys.push_back({t, v});
+    };
+    for (const auto& r : sp) {
+        if (r.end + release <= clipStart || r.start - attack >= clipEnd) continue;
+        add(r.start - attack, baseDb);
+        add(r.start, low);
+        add(r.end, low);
+        add(r.end + release, baseDb);
+    }
+    if (keys.empty()) return keys;
+    // Anfang/Ende des Clips festhalten, doppelte gleiche Werte zusammenziehen
+    if (keys.front().t > 0) keys.insert(keys.begin(), {0, baseDb});
+    std::vector<Keyframe> clean;
+    for (const auto& k : keys)
+        if (clean.size() < 2 || !(clean[clean.size() - 1].value == k.value && clean[clean.size() - 2].value == k.value)) clean.push_back(k);
+        else clean.back().t = k.t;
+    return clean;
+}
+
 }  // namespace loggx

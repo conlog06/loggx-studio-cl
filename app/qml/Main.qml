@@ -46,6 +46,8 @@ ApplicationWindow {
         if (showLicense) licenseDialog.open()
         if (showSettings) { generalSettings.tab = settingsTab; generalSettings.open() }
         if (showSubtitles) subtitleDialog.open()
+        if (showDialog === "duck") duckDialog.open()
+        else if (showDialog === "pause") pauseDialog.open()
     }
     // Aus dem DJ-Bereich: Track im Musik-Editor öffnen
     Connections {
@@ -300,6 +302,68 @@ ApplicationWindow {
             CheckBox { id: pauseFillers; text: qsTr("Auch „äh“, „ähm“ entfernen (Spracherkennung, langsamer)"); enabled: app.subtitlesAvailable }
             Item { width: 1 }
             CheckBox { id: pauseOnlySel; text: qsTr("Nur der gewählte Clip") }
+        }
+    }
+
+    // Auto-Ducking: Musik leiser bei Sprache
+    Dialog {
+        id: duckDialog
+        title: qsTr("Musik leiser bei Sprache")
+        modal: true
+        anchors.centerIn: parent
+        width: 500
+        property var musicSel: []
+        onAboutToShow: musicSel = app.duckDefaultMusicTracks()
+        footer: DialogButtonBox {
+            Button { text: qsTr("Anwenden"); highlighted: true; enabled: !app.working && duckDialog.musicSel.length > 0; DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole }
+            Button { text: qsTr("Abbrechen"); DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+        }
+        onAccepted: app.autoDuck(musicSel, -duckAmount.value, duckAttack.value / 100, duckRelease.value / 100)
+        contentItem: GridLayout {
+            columns: 2
+            columnSpacing: 12
+            rowSpacing: 8
+            Label {
+                Layout.columnSpan: 2
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                color: Theme.dim
+                text: qsTr("Erkennt, wo gesprochen wird (Kamera-Ton, Aufnahme, Sprachspur), und setzt auf den Musikspuren Lautstärke-Punkte. Die Kurve lässt sich danach im Clip unter „Lautstärke“ anpassen.")
+            }
+            Label { text: qsTr("Musikspuren"); Layout.alignment: Qt.AlignTop }
+            ColumnLayout {
+                spacing: 0
+                Repeater {
+                    model: app.tracks.filter(t => t.kind === "audio")
+                    CheckBox {
+                        required property var modelData
+                        text: modelData.name
+                        checked: duckDialog.musicSel.indexOf(modelData.index) >= 0
+                        onToggled: {
+                            const s = duckDialog.musicSel.filter(i => i !== modelData.index)
+                            if (checked) s.push(modelData.index)
+                            duckDialog.musicSel = s
+                        }
+                    }
+                }
+                Label { visible: app.tracks.filter(t => t.kind === "audio").length === 0; color: Theme.dim; text: qsTr("Keine Tonspur – Musik zuerst auf eine Tonspur legen") }
+            }
+            Label { text: qsTr("Absenken um") }
+            SpinBox { id: duckAmount; from: 3; to: 30; value: 12; textFromValue: function (v) { return v + " dB" }; valueFromText: function (t) { return parseInt(t) } }
+            Label { text: qsTr("Einblenden") }
+            SpinBox {
+                id: duckAttack
+                from: 5; to: 100; value: 15; stepSize: 5
+                textFromValue: function (v) { return (v / 100).toLocaleString(Qt.locale(), "f", 2) + " s" }
+                valueFromText: function (t) { return Math.round(Number.fromLocaleString(Qt.locale(), t.replace(" s", "")) * 100) }
+            }
+            Label { text: qsTr("Zurück nach") }
+            SpinBox {
+                id: duckRelease
+                from: 10; to: 300; value: 40; stepSize: 10
+                textFromValue: function (v) { return (v / 100).toLocaleString(Qt.locale(), "f", 2) + " s" }
+                valueFromText: function (t) { return Math.round(Number.fromLocaleString(Qt.locale(), t.replace(" s", "")) * 100) }
+            }
         }
     }
 
@@ -680,6 +744,7 @@ ApplicationWindow {
             onMulticamRequested: multicamDialog.open()
             onSubtitlesRequested: subtitleDialog.open()
             onPausesRequested: pauseDialog.open()
+            onDuckRequested: duckDialog.open()
             onOpenPage: function (p) { window.page = p }
         }
         ColorPage {}

@@ -363,6 +363,13 @@ struct TimeRange {
 std::vector<TimeRange> findSilences(const std::string& mediaPath, TimeUs from, TimeUs to, const SilenceOptions& options,
                                     const std::vector<TranscriptWord>& words = {}, std::string* error = nullptr);
 bool isFillerWord(const std::string& word);
+// Sprache = Gegenteil der Pausen (Bereiche im Quellmaterial)
+std::vector<TimeRange> speechRanges(const std::vector<TimeRange>& silences, TimeUs from, TimeUs to);
+// Ducking: Lautstärke-Keyframes (gainDb, relativ zum Clip-Anfang) für einen Musikclip.
+// speech: Sprachbereiche auf der Timeline (sortiert). Kurze Lücken (< mergeGap)
+// werden überbrückt; vor der Sprache wird über attack abgesenkt, danach über release.
+std::vector<Keyframe> duckingKeys(const std::vector<TimeRange>& speech, TimeUs clipStart, TimeUs clipEnd, double baseDb,
+                                  double duckDb, TimeUs attack = 150'000, TimeUs release = 400'000, TimeUs mergeGap = 800'000);
 // Latenzmessung: Einsätze kurzer Klicks in einer Aufnahme (Mono), in Sekunden.
 // Schwelle relativ zur lautesten Stelle; Klicks näher als minGap werden zusammengefasst.
 std::vector<double> findClicks(const float* mono, std::size_t frames, int rate, double minGap = 0.2);

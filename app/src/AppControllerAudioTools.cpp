@@ -717,6 +717,107 @@ bool AppController::removePauses(double minPauseSec, double keepSec, double thre
     return true;
 }
 
+QVariantList AppController::duckDefaultMusicTracks() const {
+    QVariantList out;
+    for (std::size_t i = 0; i < m_project.tracks.size(); ++i) {
+        const Track& t = m_project.tracks[i];
+        if (t.kind != TrackKind::Audio) continue;
+        const QString n = qstr(t.name).toLower();
+        if (n.contains(QLatin1String("aufnahme")) || n.contains(QLatin1String("sprach")) || n.contains(QLatin1String("stimme")) ||
+            n.contains(QLatin1String("voice")) || n.contains(QLatin1String("mikro")) || n == QLatin1String("vo"))
+            continue;
+        out << static_cast<int>(i);
+    }
+    return out;
+}
+
+bool AppController::autoDuck(const QVariantList& musicTracks, double duckDb, double attackSec, double releaseSec) {
+    if (m_task) return false;
+    std::vector<bool> isMusic(m_project.tracks.size(), false);
+    const QVariantList chosen = musicTracks.isEmpty() ? duckDefaultMusicTracks() : musicTracks;
+    for (const QVariant& v : chosen) {
+        const int i = v.toInt();
+        if (i >= 0 && i < static_cast<int>(isMusic.size())) isMusic[static_cast<std::size_t>(i)] = true;
+    }
+    struct Src {
+        std::string clipId, path;
+        TimeUs from, to;
+    };
+    std::vector<Src> speech;
+    std::vector<std::string> musicClips;
+    for (std::size_t ti = 0; ti < m_project.tracks.size(); ++ti) {
+        const Track& tr = m_project.tracks[ti];
+        if (tr.muted || tr.kind == TrackKind::Instrument) continue;
+        for (const Clip& c : tr.clips) {
+            if (c.kind != ClipKind::Media || c.audioOff || !c.bgOf.empty()) continue;
+            const MediaAsset* a = m_project.findAsset(c.assetId);
+            if (!a || !a->hasAudio) continue;
+            if (isMusic[ti]) {
+                musicClips.push_back(c.id);
+                continue;
+            }
+            const double speed = c.speed > 0 ? c.speed : 1.0;
+            speech.push_back({c.id, a->path, c.in, c.in + static_cast<TimeUs>(static_cast<double>(c.duration) * speed)});
+        }
+    }
+    if (musicClips.empty()) {
+        setStatus(tr("Keine Musik zum Absenken gefunden – Musik auf eine eigene Tonspur legen"));
+        return false;
+    }
+    if (speech.empty()) {
+        setStatus(tr("Keine Sprache gefunden (Clips mit Ton auf den anderen Spuren)"));
+        return false;
+    }
+    auto snapshot = std::make_shared<const Project>(m_project);
+    auto ranges = std::make_shared<std::vector<TimeRange>>();
+    const TimeUs attack = static_cast<TimeUs>(std::clamp(attackSec, 0.02, 2.0) * kSecond);
+    const TimeUs release = static_cast<TimeUs>(std::clamp(releaseSec, 0.05, 4.0) * kSecond);
+    const double duck = std::clamp(duckDb, -40.0, -1.0);
+    runTask(tr("Sprache wird gesucht …"),
+            [speech, snapshot, ranges](const std::function<void(double)>& progress, const std::atomic<bool>& cancel) {
+                for (std::size_t i = 0; i < speech.size() && !cancel.load(); ++i) {
+                    const Clip* c = snapshot->findClip(speech[i].clipId);
+                    if (!c) continue;
+                    SilenceOptions o;
+                    o.minPause = 300'000;
+                    o.keep = 0;
+                    const auto sil = findSilences(speech[i].path, speech[i].from, speech[i].to, o);
+                    const double speed = c->speed > 0 ? c->speed : 1.0;
+                    for (const auto& r : speechRanges(sil, speech[i].from, speech[i].to)) {
+                        const TimeUs a = c->start + static_cast<TimeUs>(static_cast<double>(r.start - c->in) / speed);
+                        const TimeUs b = c->start + static_cast<TimeUs>(static_cast<double>(r.end - c->in) / speed);
+                        if (b > a) ranges->push_back({std::max(a, c->start), std::min(b, c->end())});
+                    }
+                    progress(static_cast<double>(i + 1) / static_cast<double>(speech.size()));
+                }
+                std::sort(ranges->begin(), ranges->end(), [](const TimeRange& a, const TimeRange& b) { return a.start < b.start; });
+            },
+            [this, ranges, musicClips, duck, attack, release] {
+                if (ranges->empty()) {
+                    setStatus(tr("Keine Sprache erkannt"));
+                    return;
+                }
+                int changed = 0;
+                apply([&](Project& p) {
+                    for (const auto& id : musicClips) {
+                        Clip* c = p.findClip(id);
+                        if (!c) continue;
+                        const double base = c->baseValue("gainDb");
+                        auto keys = duckingKeys(*ranges, c->start, c->end(), base, duck, attack, release);
+                        c->keys.erase("gainDb");
+                        if (!keys.empty()) {
+                            c->keys["gainDb"] = std::move(keys);
+                            ++changed;
+                        }
+                    }
+                    return changed > 0;
+                });
+                setStatus(changed ? tr("Musik wird bei Sprache um %1 dB leiser (%2 Clips) – Kurve im Clip unter „Lautstärke“").arg(duck, 0, 'f', 0).arg(changed)
+                                  : tr("Musik und Sprache überschneiden sich nicht"));
+            });
+    return true;
+}
+
 bool AppController::restyleSubtitles(int style) {
     // Neu aufteilen geht nur mit den Wortzeiten der letzten Erkennung; sonst nur Aussehen ändern
     const auto [look, cs] = subtitleLook(style, m_project.width, m_project.height);
