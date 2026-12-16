@@ -103,6 +103,9 @@ class AppController : public QObject {
     // Mikrofon-Aufnahme
     Q_PROPERTY(QStringList audioInputs READ audioInputs NOTIFY micChanged)
     Q_PROPERTY(int audioInput READ audioInput WRITE setAudioInput NOTIFY micChanged)
+    Q_PROPERTY(int recordLatencyMs READ recordLatencyMs WRITE setRecordLatencyMs NOTIFY micChanged)
+    Q_PROPERTY(int recordLatencyAutoMs READ recordLatencyAutoMs NOTIFY micChanged)
+    Q_PROPERTY(bool measuringLatency READ measuringLatency NOTIFY micChanged)
     Q_PROPERTY(bool micRecording READ micRecording NOTIFY micChanged)
     Q_PROPERTY(double micLevel READ micLevel NOTIFY micLevelChanged)
     // Hintergrundarbeit (Analyse, Stimmentrennung)
@@ -269,6 +272,16 @@ public:
     // ---- Mikrofon
     QStringList audioInputs() const;
     int audioInput() const { return m_audioInput; }
+    // Latenzausgleich der Mikrofon-Aufnahme in ms (−1 = automatisch geschätzt)
+    int recordLatencyMs() const { return m_recordLatencyMs; }
+    void setRecordLatencyMs(int ms);
+    int recordLatencyAutoMs() const;
+    bool measuringLatency() const { return m_latencyProbe != nullptr; }
+    // Misst die Latenz: Klicks über die Lautsprecher, Aufnahme über das Mikrofon
+    Q_INVOKABLE bool measureRecordLatency();
+    // Versatz zwischen Aufnahme-Anfang und Projektzeit (Sekunden): f0 = beim Start der
+    // Wiedergabe schon gelieferte Mikrofon-Frames
+    static double micOffsetSeconds(qint64 f0, int rate, double latencySec);
     void setAudioInput(int index);
     bool micRecording() const { return m_mic != nullptr; }
     double micLevel() const { return m_micLevel; }
@@ -581,6 +594,10 @@ private:
 
     // Mikrofon
     int m_audioInput = 0;
+    int m_recordLatencyMs = -1;
+    qint64 m_micFramesAtPlay = 0;
+    double m_micAutoLatency = 0.0;
+    QObject* m_latencyProbe = nullptr;
     class MicRecorder* m_mic = nullptr;
     double m_micLevel = 0.0;
     loggx::TimeUs m_micStart = 0;

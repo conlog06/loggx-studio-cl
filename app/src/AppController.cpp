@@ -76,6 +76,7 @@ AppController::AppController(QObject* parent)
     if (m_autosaveMinutes > 0) m_autosaveTimer.start();
     // KI-Modelle auf Wunsch im Hintergrund holen (nach dem Start, ohne zu stören)
     m_aiAutoDownload = QSettings().value(QStringLiteral("ai/autoDownload"), false).toBool();
+    m_recordLatencyMs = std::clamp(QSettings().value(QStringLiteral("mic/latencyMs"), -1).toInt(), -1, 1000);
     loggx::setGpuRendering(QSettings().value(QStringLiteral("gpu/render"), !gpuIsSoftware()).toBool());
     loggx::setHardwareDecoding(QSettings().value(QStringLiteral("gpu/decode"), true).toBool());
     if (m_aiAutoDownload) QTimer::singleShot(4000, this, [this] { downloadAllModels(); });

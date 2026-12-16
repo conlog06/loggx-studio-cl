@@ -231,6 +231,35 @@ Dialog {
                             onActivated: function (i) { app.audioInput = i }
                         }
                     }
+                    Row2 {
+                        label: qsTr("Aufnahme-Latenz")
+                        hint: qsTr("Gleicht die Verzögerung von Lautsprecher und Mikrofon aus, damit Aufnahmen genau im Takt liegen. „Messen“ spielt Klicks über die Lautsprecher (keine Kopfhörer) und hört sie mit dem Mikrofon.")
+                        ColumnLayout {
+                            spacing: 2
+                            CheckBox {
+                                id: latAuto
+                                text: qsTr("Automatisch (≈ %1 ms)").arg(app.recordLatencyAutoMs)
+                                checked: app.recordLatencyMs < 0
+                                onToggled: app.recordLatencyMs = checked ? -1 : app.recordLatencyAutoMs
+                            }
+                            RowLayout {
+                            spacing: 6
+                            SpinBox {
+                                enabled: !latAuto.checked
+                                from: 0; to: 1000; stepSize: 5
+                                value: app.recordLatencyMs < 0 ? app.recordLatencyAutoMs : app.recordLatencyMs
+                                textFromValue: function (v) { return v + " ms" }
+                                valueFromText: function (t) { return parseInt(t) }
+                                onValueModified: app.recordLatencyMs = value
+                            }
+                            Button {
+                                text: app.measuringLatency ? qsTr("Misst …") : qsTr("Messen")
+                                enabled: !app.measuringLatency && !app.micRecording
+                                onClicked: app.measureRecordLatency()
+                            }
+                            }
+                        }
+                    }
 
                     Heading { text: qsTr("Audio-Plugins (CLAP, VST3%1)").arg(Qt.platform.os === "osx" ? qsTr(", Audio Units") : "") }
                     Label {

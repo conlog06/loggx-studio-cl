@@ -363,6 +363,9 @@ struct TimeRange {
 std::vector<TimeRange> findSilences(const std::string& mediaPath, TimeUs from, TimeUs to, const SilenceOptions& options,
                                     const std::vector<TranscriptWord>& words = {}, std::string* error = nullptr);
 bool isFillerWord(const std::string& word);
+// Latenzmessung: Einsätze kurzer Klicks in einer Aufnahme (Mono), in Sekunden.
+// Schwelle relativ zur lautesten Stelle; Klicks näher als minGap werden zusammengefasst.
+std::vector<double> findClicks(const float* mono, std::size_t frames, int rate, double minGap = 0.2);
 // Zeiten eines Transkripts (Quellmaterial) auf die Timeline eines Clips abbilden
 std::vector<TranscriptSegment> segmentsOnTimeline(const Clip& clip, const std::vector<TranscriptSegment>& segments);
 // Untertitel als Titel-Clips auf die oberste Spur „Untertitel“ legen (alte dort ersetzen)

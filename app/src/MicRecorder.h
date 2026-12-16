@@ -39,6 +39,9 @@ public:
     QString stop();                   // gibt den Dateipfad zurück
     double takePeak() { return m_writer.takePeak(); }
     double seconds() const;
+    qint64 frames() const { return m_writer.frames(); }
+    int sampleRate() const { return m_rate; }
+    double bufferSeconds() const;     // Puffer des Eingangs (Teil der Latenz)
 
 private:
     QAudioSource* m_source = nullptr;

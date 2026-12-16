@@ -573,6 +573,8 @@ int main(int argc, char** argv) {
         v.undo();
         v.undo();
         CHECK(v.subtitleCount() == 0);
+        // Latenzausgleich der Aufnahme: schon gelieferte Frames + Latenz
+        CHECK(std::abs(AppController::micOffsetSeconds(4800, 48000, 0.12) - 0.22) < 1e-9);
         // Pausen entfernen: Ton mit 1,2 s Pause in der Mitte
         {
             const QString wav = dir.filePath("pausen.wav");

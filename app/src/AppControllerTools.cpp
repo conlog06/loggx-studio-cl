@@ -15,6 +15,8 @@
 #include "AppController.h"
 #include "GpuGl.h"
 #include "MicRecorder.h"
+#include <QAudioSink>
+#include <QBuffer>
 #include "TitleRenderer.h"
 #include "loggx/core/Midi.h"
 
@@ -301,6 +303,7 @@ bool AppController::startMicRecording() {
     }
     m_mic = mic;
     m_micStart = m_position;
+    m_micAutoLatency = mic->bufferSeconds();
     auto* meter = new QTimer(mic);
     connect(meter, &QTimer::timeout, this, [this] {
         if (!m_mic) return;
@@ -310,6 +313,13 @@ bool AppController::startMicRecording() {
     meter->start(50);
     emit micChanged();
     play();   // Projekt läuft mit (Kopfhörer verhindern Rückkopplung)
+    // Ab hier ist die Projektzeit hörbar: so viel hat das Mikrofon schon geliefert
+    m_micFramesAtPlay = mic->frames();
+    if (m_sink) {
+        const QAudioFormat f = m_sink->format();
+        if (f.bytesPerFrame() > 0 && f.sampleRate() > 0)
+            m_micAutoLatency += static_cast<double>(m_sink->bufferSize()) / f.bytesPerFrame() / f.sampleRate();
+    }
     setStatus(tr("Mikrofon nimmt auf: %1").arg(device.description()));
     return true;
 }
@@ -318,6 +328,7 @@ void AppController::stopMicRecording() {
     if (!m_mic) return;
     pause();
     const double seconds = m_mic->seconds();
+    const int micRate = m_mic->sampleRate();
     const QString path = m_mic->stop();
     m_mic->deleteLater();
     m_mic = nullptr;
@@ -341,7 +352,12 @@ void AppController::stopMicRecording() {
     std::string wanted;
     if (!m_selected.isEmpty() && m_project.findClip(str(m_selected), &owner) && owner->kind == TrackKind::Audio)
         wanted = owner->id;
-    const TimeUs start = m_micStart;
+    // Latenzausgleich: Anfang der Datei überspringen, damit das Gesungene/Gespielte
+    // dort liegt, wo es beim Hören hingehörte
+    const double latency = m_recordLatencyMs >= 0 ? m_recordLatencyMs / 1000.0 : m_micAutoLatency;
+    const double offsetSec = micOffsetSeconds(m_micFramesAtPlay, micRate, latency);
+    const TimeUs offset = static_cast<TimeUs>(offsetSec * kSecond);
+    const TimeUs start = m_micStart + std::max<TimeUs>(0, -offset);
     std::string clipId;
     apply([&](Project& p) {
         const std::string assetId = p.addAsset(asset);
@@ -353,10 +369,136 @@ void AppController::stopMicRecording() {
             if (trackId.empty() && t.kind == TrackKind::Audio && p.rangeFree(t, start, duration)) trackId = t.id;
         if (trackId.empty()) trackId = p.addTrack(TrackKind::Audio, tr("Aufnahme").toStdString());
         clipId = p.addClip(trackId, assetId, start);
+        if (Clip* c = p.findClip(clipId); c && offset > 0 && c->duration > offset + kMinClipDuration) {
+            c->in += offset;
+            c->duration -= offset;
+        }
         return true;
     });
     if (!clipId.empty()) setSelectedClipId(qstr(clipId));
-    setStatus(tr("Aufnahme eingefügt (%1 s)").arg(QString::number(seconds, 'f', 1)));
+    setStatus(tr("Aufnahme eingefügt (%1 s, Latenz ausgeglichen: %2 ms)").arg(QString::number(seconds, 'f', 1)).arg(std::lround(offsetSec * 1000)));
+}
+
+double AppController::micOffsetSeconds(qint64 f0, int rate, double latencySec) {
+    return (rate > 0 ? static_cast<double>(f0) / rate : 0.0) + latencySec;
+}
+
+void AppController::setRecordLatencyMs(int ms) {
+    m_recordLatencyMs = std::clamp(ms, -1, 1000);
+    QSettings().setValue(QStringLiteral("mic/latencyMs"), m_recordLatencyMs);
+    emit micChanged();
+}
+
+int AppController::recordLatencyAutoMs() const {
+    // Schätzung ohne laufende Aufnahme: Ausgabepuffer (100 ms) + typischer Eingangspuffer
+    if (m_micAutoLatency > 0) return static_cast<int>(std::lround(m_micAutoLatency * 1000));
+    return 120;
+}
+
+// Messung über Lautsprecher und Mikrofon: 6 Klicks, Aufnahme, Einsätze suchen.
+// Ergebnis = gleiche Rechnung wie bei der Aufnahme, nur aufgelöst nach der Latenz.
+bool AppController::measureRecordLatency() {
+    if (m_latencyProbe || m_mic || m_recording) return false;
+    const QList<QAudioDevice> inputs = QMediaDevices::audioInputs();
+    QAudioDevice in = QMediaDevices::defaultAudioInput();
+    if (m_audioInput >= 0 && m_audioInput < inputs.size()) in = inputs[m_audioInput];
+    const QAudioDevice out = QMediaDevices::defaultAudioOutput();
+    if (in.isNull() || out.isNull()) {
+        setStatus(tr("Für die Messung braucht es Mikrofon und Lautsprecher"));
+        return false;
+    }
+    stopAudio();
+    auto* probe = new QObject(this);
+    m_latencyProbe = probe;
+    emit micChanged();
+    const QString path = QDir::temp().filePath(QStringLiteral("lxstudio-latenz.wav"));
+    auto* mic = new MicRecorder(probe);
+    QString error;
+    if (!mic->start(in, path, &error)) {
+        delete probe;
+        m_latencyProbe = nullptr;
+        emit micChanged();
+        setStatus(tr("Messung nicht möglich: %1").arg(error));
+        return false;
+    }
+    // Klickfolge: 0,3 s Stille, dann alle 0,4 s ein 2-ms-Klick (Stereo Float, 48 kHz)
+    QAudioFormat f;
+    f.setSampleRate(48000);
+    f.setChannelCount(2);
+    f.setSampleFormat(QAudioFormat::Float);
+    if (!out.isFormatSupported(f)) f = out.preferredFormat();
+    const int rate = f.sampleRate(), ch = f.channelCount();
+    std::vector<double> clickAt;
+    QByteArray pcm;
+    {
+        const int total = rate * 3;
+        std::vector<float> buf(static_cast<std::size_t>(total) * ch, 0.0f);
+        for (int k = 0; k < 6; ++k) {
+            const int at = static_cast<int>(rate * (0.3 + 0.4 * k));
+            clickAt.push_back(static_cast<double>(at) / rate);
+            for (int i = 0; i < rate / 500; ++i)
+                for (int c = 0; c < ch; ++c) buf[(static_cast<std::size_t>(at) + i) * ch + c] = (i % 2 ? -0.9f : 0.9f);
+        }
+        if (f.sampleFormat() == QAudioFormat::Float) {
+            pcm = QByteArray(reinterpret_cast<const char*>(buf.data()), static_cast<qsizetype>(buf.size() * sizeof(float)));
+        } else {
+            std::vector<qint16> s16(buf.size());
+            for (std::size_t i = 0; i < buf.size(); ++i) s16[i] = static_cast<qint16>(buf[i] * 32767);
+            pcm = QByteArray(reinterpret_cast<const char*>(s16.data()), static_cast<qsizetype>(s16.size() * 2));
+        }
+    }
+    auto* buffer = new QBuffer(probe);
+    buffer->setData(pcm);
+    buffer->open(QIODevice::ReadOnly);
+    auto* sink = new QAudioSink(out, f, probe);
+    sink->setBufferSize(static_cast<qsizetype>(rate / 10) * f.bytesPerFrame());   // wie die Wiedergabe
+    QTimer::singleShot(250, probe, [this, probe, mic, sink, buffer, clickAt, path] {
+        const qint64 f0 = mic->frames();
+        sink->start(buffer);
+        QTimer::singleShot(3300, probe, [this, probe, mic, sink, f0, clickAt, path] {
+            sink->stop();
+            const int micRate = mic->sampleRate();
+            mic->stop();
+            // Aufnahme lesen (Mono-Mix)
+            std::vector<float> mono;
+            {
+                loggx::AudioReader r;
+                if (r.open(str(path), micRate)) {
+                    std::vector<float> b(8192 * 2);
+                    for (;;) {
+                        const std::size_t got = r.read(b.data(), 8192);
+                        for (std::size_t i = 0; i < got; ++i) mono.push_back(0.5f * (b[i * 2] + b[i * 2 + 1]));
+                        if (got < 8192) break;
+                    }
+                }
+            }
+            QFile::remove(path);
+            const auto found = findClicks(mono.data(), mono.size(), micRate, 0.2);
+            std::vector<double> lat;
+            // jedem gefundenen Klick den passenden gesendeten zuordnen (Latenz 0…600 ms)
+            for (double t : found)
+                for (double c : clickAt) {
+                    const double l = t - static_cast<double>(f0) / micRate - c;
+                    if (l > -0.02 && l < 0.6) {
+                        lat.push_back(l);
+                        break;
+                    }
+                }
+            probe->deleteLater();
+            m_latencyProbe = nullptr;
+            if (lat.size() < 3) {
+                emit micChanged();
+                setStatus(tr("Messung fehlgeschlagen – Klicks nicht gehört. Lautsprecher (keine Kopfhörer) etwas lauter stellen und noch einmal."));
+                return;
+            }
+            std::sort(lat.begin(), lat.end());
+            const int ms = static_cast<int>(std::lround(std::max(0.0, lat[lat.size() / 2]) * 1000));
+            setRecordLatencyMs(ms);
+            setStatus(tr("Latenz gemessen: %1 ms – wird bei jeder Aufnahme ausgeglichen").arg(ms));
+        });
+    });
+    setStatus(tr("Latenz wird gemessen … (Klicks über die Lautsprecher)"));
+    return true;
 }
 
 // ------------------------------------------------------------ Spuren

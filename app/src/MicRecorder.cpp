@@ -132,6 +132,13 @@ bool MicRecorder::start(const QAudioDevice& device, const QString& path, QString
 
 double MicRecorder::seconds() const { return static_cast<double>(m_writer.frames()) / m_rate; }
 
+double MicRecorder::bufferSeconds() const {
+    if (!m_source) return 0.0;
+    const QAudioFormat f = m_source->format();
+    const int bpf = f.bytesPerFrame();
+    return bpf > 0 && f.sampleRate() > 0 ? static_cast<double>(m_source->bufferSize()) / bpf / f.sampleRate() : 0.0;
+}
+
 QString MicRecorder::stop() {
     if (m_source) {
         m_source->stop();

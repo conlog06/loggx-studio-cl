@@ -444,4 +444,30 @@ std::vector<TimeRange> findSilences(const std::string& mediaPath, TimeUs from, T
     return merged;
 }
 
+std::vector<double> findClicks(const float* mono, std::size_t frames, int rate, double minGap) {
+    std::vector<double> out;
+    if (!mono || frames == 0 || rate <= 0) return out;
+    float peak = 0;
+    for (std::size_t i = 0; i < frames; ++i) peak = std::max(peak, std::abs(mono[i]));
+    if (peak < 1e-4f) return out;
+    // Rauschboden (Median der Beträge) – Klicks müssen deutlich darüber liegen
+    std::vector<float> mags(mono, mono + frames);
+    for (float& v : mags) v = std::abs(v);
+    std::nth_element(mags.begin(), mags.begin() + static_cast<std::ptrdiff_t>(frames / 2), mags.end());
+    const float floor = mags[frames / 2];
+    const float thr = std::max(peak * 0.3f, floor * 8.0f);
+    const std::size_t gap = static_cast<std::size_t>(minGap * rate);
+    std::size_t last = 0;
+    bool any = false;
+    for (std::size_t i = 0; i < frames; ++i)
+        if (std::abs(mono[i]) >= thr && (!any || i - last >= gap)) {
+            out.push_back(static_cast<double>(i) / rate);
+            last = i;
+            any = true;
+        } else if (std::abs(mono[i]) >= thr) {
+            last = i;
+        }
+    return out;
+}
+
 }  // namespace loggx

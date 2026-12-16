@@ -1498,6 +1498,20 @@ void testSilences(const fs::path& dir) {
         CHECK(std::abs(cuts[0].start / 1e6 - 1.1) < 0.05 && std::abs(cuts[0].end / 1e6 - 2.1) < 0.05);
         CHECK(std::abs(cuts[1].start / 1e6 - 5.6) < 0.05 && cuts[1].end / 1e6 > 6.2);
     }
+    // Latenzmessung: Klicks in einer „Aufnahme“ (Rauschen, Klicks gedämpft und verzögert)
+    {
+        const int r = 48000;
+        std::vector<float> rec(static_cast<std::size_t>(r) * 3);
+        for (auto& v : rec) v = 0.002f * U(rng);
+        const double lat = 0.137;
+        for (int k = 0; k < 6; ++k) {
+            const std::size_t at = static_cast<std::size_t>((0.3 + 0.4 * k + lat) * r);
+            for (int i = 0; i < 300; ++i) rec[at + static_cast<std::size_t>(i)] += 0.2f * static_cast<float>(std::exp(-i / 60.0) * (i % 2 ? -1 : 1));
+        }
+        const auto clicks = findClicks(rec.data(), rec.size(), r, 0.2);
+        CHECK(clicks.size() == 6);
+        if (!clicks.empty()) CHECK(std::abs(clicks[0] - (0.3 + lat)) < 0.002);
+    }
     // Füllwörter aus dem Transkript
     CHECK(isFillerWord(" Äh,") && isFillerWord("ähm") && isFillerWord("Um") && !isFillerWord("Ähnlich") && !isFillerWord("um's"));
     o.fillers = true;
