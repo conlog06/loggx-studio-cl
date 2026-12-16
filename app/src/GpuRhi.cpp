@@ -12,8 +12,13 @@
 #include <QFloat16>
 #include <rhi/qrhi.h>
 #include <rhi/qrhi_platform.h>
-#if QT_CONFIG(vulkan)
+// Vulkan nur unter Linux/Windows und nur, wenn die Header wirklich da sind
+// (macOS rechnet über Metal; Homebrew-Qt meldet Vulkan ohne die Klassen)
+#if QT_CONFIG(vulkan) && !defined(Q_OS_MACOS) && !defined(Q_OS_IOS) && __has_include(<vulkan/vulkan.h>)
+#define LX_VULKAN 1
 #include <QVulkanInstance>
+#else
+#define LX_VULKAN 0
 #endif
 
 #include <algorithm>
@@ -33,7 +38,7 @@ namespace {
 QString g_renderer;
 bool g_software = false;
 QRhi::Implementation g_api = QRhi::Null;
-#if QT_CONFIG(vulkan)
+#if LX_VULKAN
 QVulkanInstance* g_vulkan = nullptr;
 #endif
 
@@ -121,7 +126,7 @@ public:
                 break;
             }
 #endif
-#if QT_CONFIG(vulkan)
+#if LX_VULKAN
             case QRhi::Vulkan: {
                 if (!g_vulkan) return false;
                 QRhiVulkanInitParams p;
@@ -701,7 +706,7 @@ QString initGpuRendering() {
     if (first == QRhi::D3D12) order.push_back(QRhi::D3D11);
 #endif
     if (first != QRhi::OpenGLES2) order.push_back(QRhi::OpenGLES2);
-#if QT_CONFIG(vulkan)
+#if LX_VULKAN
     if (std::find(order.begin(), order.end(), QRhi::Vulkan) != order.end()) {
         g_vulkan = new QVulkanInstance;   // bewusst nie freigegeben
         if (!g_vulkan->create()) {
