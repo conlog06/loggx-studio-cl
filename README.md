@@ -2,7 +2,7 @@
 
 Videoschnitt, Musikbearbeitung und Auflegen in einem Programm – für macOS und Windows 11 (Linux läuft ebenfalls). (Bis 0.6 hieß das Programm „LoggX Studio“; Projekte, Einstellungen und die DJ-Bibliothek bleiben erhalten.)
 
-Dieses Repository enthält die **MVP-Vorschau 0.20**: automatische Untertitel (Whisper, offline), Rechnen auf der Grafikkarte (OpenGL-Effekte, Hardware-Dekodierung), Auto-Reframe „Alles zeigen“ mit unscharfem Hintergrund, Vorlagen-Marktplatz, KI-Stems mit HTDemucs v4, flüssigere DJ-Übergänge mit Auto-Mix und Takt-Wellenformen wie rekordbox, KI-Freistellung, AV1-Videos, Performance-Pads wie bei rekordbox (Pad FX, Stems am FLX4), HDR-Export (HLG), AV1-Export, Masken-Tracking, KI-Freistellung, Auto-Reframe, Multicam, RAW-Fotos, Audio-Plugins (CLAP/VST3/AU), Vorlagen-Pakete, Mastering-Assistent, Auto-Update; DJ als eigener Modus mit **Pioneer DDJ-FLX4** und MIDI-Learn, Sampler, Key Shift/Key Sync, neue Tempo-Erkennung, Einstellungen, Rechtsklick-Menüs, außerdem Startbildschirm, neues Design, Video- **und reine Musikprojekte**, Übergänge, Beat-Erkennung, Aufnahme per Tastatur oder MIDI-Keyboard, Audio-/Stem-/MIDI-Export und ein Lizenzsystem mit Admin-Bereich. Fertig ist das Produkt noch nicht (siehe „Was noch fehlt“).
+Dieses Repository enthält die **MVP-Vorschau 0.21**: Pausen und „äh“ automatisch rausschneiden, Auto-Ducking, Mikrofon-Latenzausgleich, alle Effekte und Übergänge auf der Grafikkarte über Metal/DirectX 12/Vulkan, HDR aus echtem HDR-Material (PQ/HLG), HLS-Streams (.m3u8) und M3U-Playlists, DJ mit wechselndem Tempo und Mix-Aufnahme mit Tracklist; dazu automatische Untertitel (Whisper, offline), Rechnen auf der Grafikkarte (OpenGL-Effekte, Hardware-Dekodierung), Auto-Reframe „Alles zeigen“ mit unscharfem Hintergrund, Vorlagen-Marktplatz, KI-Stems mit HTDemucs v4, flüssigere DJ-Übergänge mit Auto-Mix und Takt-Wellenformen wie rekordbox, KI-Freistellung, AV1-Videos, Performance-Pads wie bei rekordbox (Pad FX, Stems am FLX4), HDR-Export (HLG), AV1-Export, Masken-Tracking, KI-Freistellung, Auto-Reframe, Multicam, RAW-Fotos, Audio-Plugins (CLAP/VST3/AU), Vorlagen-Pakete, Mastering-Assistent, Auto-Update; DJ als eigener Modus mit **Pioneer DDJ-FLX4** und MIDI-Learn, Sampler, Key Shift/Key Sync, neue Tempo-Erkennung, Einstellungen, Rechtsklick-Menüs, außerdem Startbildschirm, neues Design, Video- **und reine Musikprojekte**, Übergänge, Beat-Erkennung, Aufnahme per Tastatur oder MIDI-Keyboard, Audio-/Stem-/MIDI-Export und ein Lizenzsystem mit Admin-Bereich. Fertig ist das Produkt noch nicht (siehe „Was noch fehlt“).
 
 ![Startbildschirm](docs/start.png)
 
@@ -141,8 +141,30 @@ Schnitt → **Untertitel**: LXStudio erkennt die Sprache im Ton (offline mit [wh
 Einstellungen → Allgemein → *Grafikkarte*:
 
 - **Videos auf der Grafikkarte dekodieren:** H.264, H.265/HEVC, VP9 … über VideoToolbox (Mac), D3D11VA (Windows) bzw. VAAPI (Linux) – bei 4K die größte Entlastung. Klappt es bei einem Video nicht, dekodiert automatisch die CPU.
-- **Effekte auf der Grafikkarte (OpenGL 3.3):** Farbkorrektur, Unschärfe, Skalieren, Drehen, Masken, Deckkraft und das Zusammensetzen der Spuren – für Vorschau und Export. Effekte, die es (noch) nur auf der CPU gibt (LUT, Chroma Key, Korn, Glühen …), und Bilder mit Übergängen rechnet weiter die CPU. Ein Test vergleicht GPU- und CPU-Bild Pixel für Pixel.
+- **Effekte auf der Grafikkarte:** alle Effekte (Farbkorrektur, LUT, Chroma Key, Spiegeln, Verpixeln, Unschärfe, Schärfen, Glühen, RGB-Versatz, Sepia, Invertieren, Vignette, Korn), Masken, Deckkraft, alle Übergänge und das Zusammensetzen der Spuren – für Vorschau und Export. Grafik-Schnittstelle: **Metal** (Mac), **Direct3D 12** (sonst 11, Windows), **Vulkan** bzw. OpenGL (Linux). Ein Test vergleicht GPU- und CPU-Bild Pixel für Pixel.
 - Nur ein Software-Renderer vorhanden (VM, Remote-Desktop)? Dann bleibt die Option aus – die CPU ist dort schneller.
+
+## Ton: Pausen, Ducking, Latenz
+
+- **Pausen entfernen** (Schnitt → *Pausen*): schneidet stille Stellen aus Kamera- oder Mikrofonton, auf Wunsch auch „äh/ähm“ (Spracherkennung). Alle Spuren rücken nach, Bild und Ton bleiben synchron; einstellbar: Pausenlänge, Luft, Empfindlichkeit, nur gewählter Clip.
+- **Ducking** (Schnitt → *Ducking*): Musik wird automatisch leiser, sobald jemand spricht (Absenkung, Ein-/Ausblendzeit einstellbar). Ergebnis sind normale Lautstärke-Keyframes – im Clip anpassbar.
+- **Aufnahme-Latenz** (Einstellungen → Audio): automatisch aus den Gerätepuffern oder per *Messen* (Klicks über Lautsprecher → Mikrofon). Aufnahmen landen genau auf dem Takt.
+
+## HDR
+
+- HDR-Videos (PQ/HDR10, HLG – z. B. vom iPhone) werden erkannt (Medien: „HDR PQ/HLG“).
+- **SDR-Projekt** (Standard): HDR wird fürs normale Bild umgerechnet (Tone-Mapping, Farbton bleibt) – nicht mehr flau.
+- **HDR-Projekt** (Projektformat → *Farbraum: HDR (HLG, Rec. 2020)*): Lichter aus HDR-Material bleiben erhalten, SDR-Clips und Titel liegen auf 75 % HLG (BT.2408). Die Vorschau zeigt eine SDR-Ansicht; Export mit H.265/ProRes/AV1 schreibt HLG 10 Bit, ein H.264-Export wird automatisch nach SDR umgerechnet.
+
+## Streams und Playlists
+
+- **HLS (.m3u8):** Medien → *Stream (m3u8)* (Adresse) oder die .m3u8-Datei importieren. Video und Ton werden ohne Neukodieren als MP4 gespeichert (MKV, falls ein Codec nicht in MP4 passt), Werbe-/Segmentsprünge werden ausgeglichen. Live-Streams werden mitgeschnitten, bis man *Abbrechen* drückt.
+- **M3U/M3U8 im DJ-Modus:** über *rekordbox / iTunes / M3U …* oder per Drag & Drop importieren (wird eine Playlist, Dateien kommen in die Sammlung); Rechtsklick auf eine Playlist → *Als M3U8 speichern*.
+
+## DJ: wechselndes Tempo und Mix-Aufnahme
+
+- Tracks mit **wechselndem Tempo** (Live-Schlagzeug, Tempo-Rampen) bekommen ein dynamisches Beatgrid aus den echten Schlägen (BPM in der Bibliothek mit „~“). Sync, Quantize, Loops, Beat Jump, Phrasen und Übergänge folgen dem Tempo an der jeweiligen Stelle. ×2/÷2 und Raster verschieben bleiben erhalten; ein von Hand eingegebenes Tempo macht das Raster wieder fest.
+- **Mix aufnehmen:** neben der WAV entstehen automatisch die Tracklist als `.cue` (Player, Mixcloud), `.txt` (zum Posten) und `.m3u8`. Ein Track zählt, sobald er 8 Sekunden hörbar war (kurzes Vorhören zählt nicht).
 
 ## Vorlagen-Marktplatz
 
@@ -157,17 +179,17 @@ Ohne eigenen Server, komplett über GitHub:
 
 | Phase | Inhalt |
 | --- | --- |
-| MVP (Rest) | GPU: restliche Effekte (LUT, Chroma Key, Korn …) und Übergänge auf der Grafikkarte, Metal/DirectX 12 statt OpenGL; Online-Konten und Lizenzprüfung über einen Server |
-| 1.0 | HDR mit echtem HDR-Material (PQ, Farbkorrektur in HDR), Web-Admin-Dashboard für Konten/Lizenzen (braucht einen Server) |
+| MVP (Rest) | Online-Konten und Lizenzprüfung über einen Server |
+| 1.0 | Farbkorrektur in voller HDR-Genauigkeit (heute 8 Bit im HLG-Arbeitsfarbraum), HDR-Vorschau auf HDR-Bildschirmen, Web-Admin-Dashboard für Konten/Lizenzen (braucht einen Server) |
 | Ausbau | RAW-Video (BRAW/R3D brauchen Hersteller-SDKs); Marktplatz mit Bewertungen/Bezahl-Vorlagen (braucht einen Server) |
 
-Schon erledigt aus 1.0/Ausbau: ProRes 422 HQ/4444 und 8K-Export, HDR-Export (HLG), AV1-Export, Masken-Tracking, KI-Freistellung, Auto-Reframe, Multicam, RAW-Fotos, Audio-Plugins (CLAP/VST3/AU), Vorlagen-Pakete, Vorlagen-Marktplatz (über GitHub), Plugin-Instrumente, AV1-Import, Audio-Aufnahme, Beat-Sync im DJ-Modus, Stem-Separation (eingebaut und KI, HTDemucs v4), Mastering-Assistent.
+Schon erledigt aus 1.0/Ausbau: alle Effekte und Übergänge auf der Grafikkarte (Metal/Direct3D 12/Vulkan), HDR aus HDR-Material (PQ/HLG), HLS-Import, ProRes 422 HQ/4444 und 8K-Export, HDR-Export (HLG), AV1-Export, Masken-Tracking, KI-Freistellung, Auto-Reframe, Multicam, RAW-Fotos, Audio-Plugins (CLAP/VST3/AU), Vorlagen-Pakete, Vorlagen-Marktplatz (über GitHub), Plugin-Instrumente, AV1-Import, Audio-Aufnahme, Beat-Sync im DJ-Modus, Stem-Separation (eingebaut und KI, HTDemucs v4), Mastering-Assistent.
 
 Bekannte Grenzen:
 
 - Ohne passende Grafikkarte werden Bilder auf der CPU berechnet (alle Kerne). Beim Abspielen verkleinert „Auto“ die Vorschau bei Bedarf; 4K-Material und viele Effekte können ruckeln. Angehalten ist die Vorschau so scharf wie das Fenster.
-- Die Mikrofon-Aufnahme gleicht die Latenz des Audiogeräts noch nicht aus (bei großen Puffern liegt sie minimal zu spät). Ein 8K-Export ist langsam und braucht rund 4 GB Arbeitsspeicher.
-- Die Tempo-Erkennung (spektraler Fluss, feine Rastersuche über den ganzen Track und den ganzen BPM-Bereich, Bereich wie rekordbox 70–180 BPM einstellbar) erwartet ein gleichmäßiges Tempo (keine Tempowechsel im Stück). Bei halb/doppelt erkannten Tempi hilft ×2 / ÷2, bei Live-Aufnahmen TAP.
+- Ein 8K-Export ist langsam und braucht rund 4 GB Arbeitsspeicher.
+- Die Tempo-Erkennung (spektraler Fluss, feine Rastersuche über den ganzen Track und den ganzen BPM-Bereich, Bereich wie rekordbox 70–180 BPM einstellbar) erkennt Tempowechsel und legt dann ein dynamisches Raster an. Bei halb/doppelt erkannten Tempi hilft ×2 / ÷2, bei Live-Aufnahmen TAP.
 - Die KI-Trennung rechnet auf der CPU: grob 0,3–1× Echtzeit je nach Rechner und Stufe (ein 3-Minuten-Song braucht also etwa 1–10 Minuten). GPU-Beschleunigung fehlt noch.
 - **Lizenzen der KI-Modelle:** Die Vollversion (Release-Downloads) bringt die MDX-Net-Modelle von kuielab (Gesang „schnell“, Schlagzeug, Bass, MIT-Lizenz) das Freistellungs-Modell U²-Net small (Apache-2.0) und HTDemucs v4 (Meta, MIT; selbst nach ONNX umgewandelt, Release „ki-modelle“, per Test mit dem PyTorch-Original abgeglichen) gleich mit. „Kim Vocal 2“ hat keine angegebene Lizenz und wird deshalb nicht mitgeliefert, sondern bei Bedarf aus dem öffentlichen Archiv von *Ultimate Vocal Remover* geladen – vor einem kommerziellen Vertrieb klären oder auf „schnell“ umstellen.
 - DJ: Kopfhörer auf einem eigenen Gerät (statt Kanälen 3/4) läuft über eine zweite Audioausgabe und kann sich bei sehr langen Sets minimal verschieben. Ob Windows die Kanäle 3/4 des FLX4 anbietet, hängt vom Treiber ab (Pioneer-Treiber installieren); die Info-Zeile unter Einstellungen → Audio zeigt, was aktiv ist – sonst Kopfhörer über „Eigenes Gerät“.
