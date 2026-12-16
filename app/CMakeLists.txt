@@ -8,7 +8,7 @@ qt_add_executable(loggx-studio
   src/Workers.cpp src/Workers.h
   src/MediaCache.cpp src/MediaCache.h
   src/TitleRenderer.cpp src/TitleRenderer.h
-  src/GpuGl.cpp src/GpuGl.h
+  src/GpuGl.h
   src/IconItem.cpp src/IconItem.h
   src/AppControllerMusic.cpp
   src/AppControllerTools.cpp
@@ -147,7 +147,7 @@ if(LOGGX_BUILD_TESTS)
     src/Workers.cpp src/Workers.h
     src/MediaCache.cpp src/MediaCache.h
     src/TitleRenderer.cpp src/TitleRenderer.h
-    src/GpuGl.cpp src/GpuGl.h
+    src/GpuGl.h
     src/AppControllerMusic.cpp
     src/AppControllerTools.cpp
     src/AppControllerAudioTools.cpp
@@ -180,5 +180,28 @@ if(WIN32 AND LOGGX_HAVE_ONNX AND LOGGX_ORT_DLLS)
       add_custom_command(TARGET ${t} POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different ${LOGGX_ORT_DLLS} $<TARGET_FILE_DIR:${t}>)
     endif()
+  endforeach()
+endif()
+
+# ---- Grafikkarte: Qt RHI (Metal / Direct3D 12+11 / Vulkan / OpenGL) ab Qt 6.6,
+# sonst der einfache OpenGL-Weg (GpuGl.cpp, nur Farbe/Unschärfe/Transformation)
+find_package(Qt6 QUIET COMPONENTS ShaderTools GuiPrivate)
+set(LOGGX_GPU_TARGETS loggx-studio)
+if(TARGET test_app)
+  list(APPEND LOGGX_GPU_TARGETS test_app)
+endif()
+if(Qt6_VERSION VERSION_GREATER_EQUAL 6.6 AND TARGET Qt6::ShaderTools)
+  message(STATUS "LoggX: Grafikkarte über Qt RHI (Metal/Direct3D/Vulkan)")
+  set(LOGGX_SHADERS shaders/quad.vert shaders/prep.frag shaders/down.frag shaders/blur.frag shaders/up.frag
+      shaders/combine.frag shaders/post.frag shaders/comp.frag shaders/trans.frag)
+  foreach(t ${LOGGX_GPU_TARGETS})
+    target_sources(${t} PRIVATE src/GpuRhi.cpp)
+    target_link_libraries(${t} PRIVATE Qt6::GuiPrivate)
+    qt_add_shaders(${t} "lx_shaders_${t}" PREFIX "/shaders" BASE shaders GLSL "330,300es" HLSL 50 MSL 12 FILES ${LOGGX_SHADERS})
+  endforeach()
+else()
+  message(STATUS "LoggX: Grafikkarte über OpenGL (Qt < 6.6 oder ohne ShaderTools)")
+  foreach(t ${LOGGX_GPU_TARGETS})
+    target_sources(${t} PRIVATE src/GpuGl.cpp)
   endforeach()
 endif()

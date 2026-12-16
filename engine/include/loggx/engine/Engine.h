@@ -41,8 +41,22 @@ struct GpuLayer {
     bool masked = false;
     Mask mask;                           // Lage in Anteilen des Ausgabebilds
     bool grade = false;
-    ColorGrade color;                    // ohne LUT
+    ColorGrade color;
+    // 3D-LUT (nur wenn das Backend alle Effekte kann): size^3*3 Floats, Rot am schnellsten
+    int lutSize = 0;
+    const float* lutData = nullptr;
+    float lutMin[3] = {0, 0, 0}, lutMax[3] = {1, 1, 1};
+    std::uint64_t lutKey = 0;            // gleiche LUT wie zuletzt → nicht neu hochladen
     double blurRadius = 0;               // in Ebenen-Pixeln (wie applyBlur)
+    // Weitere Effekte (Backend mit allEffects(); Reihenfolge wie auf der CPU:
+    // Farbe → Chroma Key → Spiegeln → Verpixeln → Unschärfe → Schärfen → Leuchten
+    // → Farbversatz → Sepia → Negativ → Vignette → Korn)
+    bool fx = false;                     // false: Effekte sind schon in rgba eingerechnet
+    Effects effects;
+    int pixelBlock = 0;                  // Verpixeln: Blockgröße in Ebenen-Pixeln
+    double sharpenRadius = 0, glowRadius = 0;   // in Ebenen-Pixeln
+    int rgbShift = 0;                    // Farbversatz in Ebenen-Pixeln
+    std::uint32_t grainSeed = 0;
 };
 class GpuBackend {
 public:
@@ -51,6 +65,12 @@ public:
     virtual bool drawLayer(const GpuLayer& layer) = 0;
     virtual bool endFrame(std::vector<std::uint8_t>& rgba) = 0;   // w*h*4, oben zuerst
     virtual std::string name() const = 0;
+    // Kann das Backend alle Effekte, LUTs und Übergänge? (sonst rechnet die CPU sie vor)
+    virtual bool allEffects() const { return false; }
+    // Übergang: Ebenen danach landen in Puffer A (slot 0) bzw. B (slot 1),
+    // endTransition mischt beide und legt das Ergebnis über das Bild.
+    virtual bool beginTransition(int /*slot*/) { return false; }
+    virtual bool endTransition(TransitionType /*type*/, double /*progress*/) { return false; }
 };
 // Erzeugt ein Backend für den aufrufenden Thread (nullptr = keine GPU).
 // Die App setzt das beim Start; Tests und Werkzeuge rechnen ohne auf der CPU.
@@ -81,6 +101,7 @@ private:
                   double extraOpacity, GpuBackend* gpu = nullptr);
     bool renderGpu(TimeUs t, int w, int h, std::vector<std::uint8_t>& rgba);
     std::unique_ptr<GpuBackend> m_gpu;
+    std::shared_ptr<Lut3D> m_gpuLutKeep;
     bool m_gpuTried = false, m_gpuBroken = false;
     std::uint64_t m_gpuFactoryGen = 0;
 public:

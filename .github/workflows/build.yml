@@ -186,7 +186,7 @@ jobs:
       - uses: jurplel/install-qt-action@v4
         with:
           version: '6.7.3'
-          modules: 'qtmultimedia'
+          modules: 'qtmultimedia qtshadertools'
           cache: true
       - name: vcpkg-Cache laden
         id: vcpkg-cache

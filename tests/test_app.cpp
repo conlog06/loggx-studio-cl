@@ -515,8 +515,37 @@ int main(int argc, char** argv) {
                 (void)c;
                 loggx::applyReframe(p, p.tracks[1].clips[0].id, r);
             }, 2.5);
-            // Rückfall: Effekt, den nur die CPU kann (Korn) – Bild bleibt gleich
-            check("CPU-Effekt (Korn)", [](loggx::Project&, loggx::Clip& c) { c.fx.grain = 0.4; c.fx.blur = 0.01; }, 1.5);
+            // Alle Effekte (mit RHI-Backend auf der GPU, sonst CPU-Rückfall)
+            {
+                QFile cube(dir.filePath("warm.cube"));
+                CHECK(cube.open(QIODevice::WriteOnly));
+                cube.write("LUT_3D_SIZE 2\n0 0 0.1\n1 0.1 0\n0 0.9 0.1\n1 1 0\n0.1 0 0.9\n1 0 1\n0 1 1\n1 1 0.9\n");
+            }
+            const std::string cubePath = dir.filePath("warm.cube").toStdString();
+            check("LUT", [&](loggx::Project&, loggx::Clip& c) { c.color.lutPath = cubePath; c.color.lutMix = 0.8; c.color.saturation = 1.2; }, 1.5);
+            check("Chroma Key", [](loggx::Project&, loggx::Clip& c) { c.fx.chromaKey = true; c.fx.keyR = 0.9; c.fx.keyG = 0.25; c.fx.keyB = 0.15; c.fx.keyTolerance = 0.25; }, 1.5);
+            check("Spiegeln + Verpixeln", [](loggx::Project&, loggx::Clip& c) { c.fx.mirrorH = true; c.fx.mirrorV = true; c.fx.pixelate = 0.3; }, 1.5);
+            check("Schärfen", [](loggx::Project&, loggx::Clip& c) { c.fx.sharpen = 0.7; }, 2.0);
+            check("Leuchten", [](loggx::Project&, loggx::Clip& c) { c.fx.glow = 0.8; }, 2.0);
+            check("Farbversatz + Sepia", [](loggx::Project&, loggx::Clip& c) { c.fx.rgbSplit = 0.5; c.fx.sepia = 0.6; }, 1.5);
+            check("Negativ + Vignette", [](loggx::Project&, loggx::Clip& c) { c.fx.invert = true; c.fx.vignette = 0.7; }, 1.5);
+            check("Korn (Zufall)", [](loggx::Project&, loggx::Clip& c) { c.fx.grain = 0.4; c.fx.blur = 0.01; }, 12.0);
+            // Übergänge in der Mitte
+            for (int ty = 1; ty < loggx::kTransitionCount; ++ty) {
+                const auto type = static_cast<loggx::TransitionType>(ty);
+                check(loggx::transitionName(type), [&, type](loggx::Project& p, loggx::Clip& c) {
+                    c.duration = 1'000'000;
+                    loggx::Clip b = c;
+                    b.id = "c" + std::to_string(p.nextId++);
+                    b.start = 1'000'000;
+                    b.in = 0;
+                    b.color.exposure = -1.0;   // B sichtbar anders
+                    b.fx.mirrorH = true;
+                    b.transition = type;
+                    b.transitionDuration = 800'000;
+                    p.tracks[1].clips.push_back(b);
+                }, 2.5);
+            }
         }
     }
 

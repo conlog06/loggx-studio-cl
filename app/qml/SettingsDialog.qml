@@ -133,8 +133,8 @@ Dialog {
                     Heading { text: qsTr("Grafikkarte") }
                     Row2 {
                         label: qsTr("Effekte auf der Grafikkarte")
-                        hint: app.gpuName !== "" ? qsTr("Farbkorrektur, Unschärfe, Skalieren, Drehen, Masken und Überblenden rechnet die Grafikkarte – für Vorschau und Export. Erkannt: %1").arg(app.gpuName)
-                                                  : qsTr("Keine passende Grafikkarte gefunden (OpenGL 3.3) – alles rechnet der Prozessor.")
+                        hint: app.gpuName !== "" ? qsTr("Alle Effekte, LUTs, Masken und Übergänge rechnet die Grafikkarte (Metal am Mac, DirectX unter Windows) – für Vorschau und Export. Erkannt: %1").arg(app.gpuName)
+                                                  : qsTr("Keine passende Grafikkarte gefunden – alles rechnet der Prozessor.")
                         Switch { enabled: app.gpuName !== ""; checked: app.gpuRendering && app.gpuName !== ""; onToggled: app.gpuRendering = checked }
                     }
                     Row2 {
