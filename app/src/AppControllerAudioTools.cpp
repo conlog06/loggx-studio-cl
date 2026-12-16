@@ -620,6 +620,103 @@ bool AppController::autoSubtitles(int style, const QString& language, int qualit
     return true;
 }
 
+bool AppController::removePauses(double minPauseSec, double keepSec, double thresholdDb, bool fillers, bool onlySelected) {
+    if (m_task) return false;
+    struct Src {
+        std::string clipId, path;
+        TimeUs from, to;
+    };
+    // Quellen: gewählter Clip; sonst Clips mit Ton auf Bildspuren (Kameraton), ohne sie die Tonspuren
+    std::vector<Src> srcs;
+    for (int pass = 0; pass < 2 && srcs.empty(); ++pass)
+        for (const Track& tr : m_project.tracks) {
+            if (tr.muted) continue;
+            if (!onlySelected && (pass == 0) != (tr.kind == TrackKind::Video)) continue;
+            for (const Clip& c : tr.clips) {
+                if (c.kind != ClipKind::Media || c.audioOff || !c.bgOf.empty()) continue;
+                const MediaAsset* a = m_project.findAsset(c.assetId);
+                if (!a || !a->hasAudio) continue;
+                if (onlySelected && c.id != str(m_selected)) continue;
+                const double speed = c.speed > 0 ? c.speed : 1.0;
+                srcs.push_back({c.id, a->path, c.in, c.in + static_cast<TimeUs>(static_cast<double>(c.duration) * speed)});
+            }
+        }
+    if (srcs.empty()) {
+        setStatus(onlySelected ? tr("Erst einen Clip mit Ton wählen") : tr("Keine Clips mit Ton im Projekt"));
+        return false;
+    }
+    SilenceOptions opt;
+    opt.minPause = static_cast<TimeUs>(std::clamp(minPauseSec, 0.1, 10.0) * kSecond);
+    opt.keep = static_cast<TimeUs>(std::clamp(keepSec, 0.0, 2.0) * kSecond);
+    opt.thresholdDb = thresholdDb;
+    opt.fillers = fillers;
+    auto run = [this, srcs, opt](const std::string& modelPath) {
+        auto snapshot = std::make_shared<const Project>(m_project);
+        auto ranges = std::make_shared<std::vector<TimeRange>>();
+        auto err = std::make_shared<std::string>();
+        runTask(opt.fillers ? tr("Pausen und Füllwörter werden gesucht …") : tr("Pausen werden gesucht …"),
+                [srcs, opt, modelPath, snapshot, ranges, err](const std::function<void(double)>& progress, const std::atomic<bool>& cancel) {
+                    for (std::size_t i = 0; i < srcs.size() && !cancel.load(); ++i) {
+                        std::vector<TranscriptWord> words;
+                        if (opt.fillers && !modelPath.empty()) {
+                            TranscribeOptions to;
+                            to.from = srcs[i].from;
+                            to.to = srcs[i].to;
+                            to.beam = false;
+                            // Whisper lässt Füllwörter sonst weg: Vorgabe-Text mit „ähm“ hält sie drin
+                            to.prompt = "Ähm, also, äh, ich meine, ähm, ja. Um, uh, so, like, um.";
+                            const TranscribeResult r = transcribe(srcs[i].path, modelPath, to, [&](double p) {
+                                progress((static_cast<double>(i) + 0.8 * p) / static_cast<double>(srcs.size()));
+                                return !cancel.load();
+                            });
+                            for (const auto& s : r.segments) words.insert(words.end(), s.words.begin(), s.words.end());
+                        }
+                        const Clip* c = snapshot->findClip(srcs[i].clipId);
+                        if (!c) continue;
+                        const auto found = findSilences(srcs[i].path, srcs[i].from, srcs[i].to, opt, words, err.get());
+                        const double speed = c->speed > 0 ? c->speed : 1.0;
+                        for (const auto& r : found) {
+                            const TimeUs a = c->start + static_cast<TimeUs>(static_cast<double>(r.start - c->in) / speed);
+                            const TimeUs b = c->start + static_cast<TimeUs>(static_cast<double>(r.end - c->in) / speed);
+                            const TimeUs ca = std::max(a, c->start), cb = std::min(b, c->end());
+                            if (cb - ca >= 40'000) ranges->push_back({ca, cb});
+                        }
+                        progress(static_cast<double>(i + 1) / static_cast<double>(srcs.size()));
+                    }
+                    std::sort(ranges->begin(), ranges->end(), [](const TimeRange& a, const TimeRange& b) { return a.start < b.start; });
+                    std::vector<TimeRange> merged;
+                    for (const auto& r : *ranges) {
+                        if (!merged.empty() && r.start <= merged.back().end) merged.back().end = std::max(merged.back().end, r.end);
+                        else merged.push_back(r);
+                    }
+                    *ranges = std::move(merged);
+                },
+                [this, ranges, err] {
+                    if (ranges->empty()) {
+                        setStatus(err->empty() ? tr("Keine Pausen gefunden") : qstr(*err));
+                        return;
+                    }
+                    TimeUs removed = 0;
+                    apply([&](Project& p) {
+                        for (auto it = ranges->rbegin(); it != ranges->rend(); ++it) removed += p.rippleDeleteRange(it->start, it->end);
+                        return true;
+                    });
+                    setStatus(tr("%1 Stellen entfernt – %2 s kürzer (Rückgängig: Strg+Z)").arg(ranges->size()).arg(removed / 1e6, 0, 'f', 1));
+                });
+    };
+    if (!fillers) {
+        run({});
+        return true;
+    }
+    if (!transcribeAvailable()) {
+        setStatus(tr("Füllwörter brauchen die Spracherkennung – diese Version hat keine"));
+        return false;
+    }
+    ensureModels({QStringLiteral("whisper-small")}, [this, run] { run(str(m_models->pathFor(*findStemModel("whisper-small")))); },
+                 [this](const QString& error) { setStatus(tr("Sprachmodell nicht verfügbar: %1").arg(error)); });
+    return true;
+}
+
 bool AppController::restyleSubtitles(int style) {
     // Neu aufteilen geht nur mit den Wortzeiten der letzten Erkennung; sonst nur Aussehen ändern
     const auto [look, cs] = subtitleLook(style, m_project.width, m_project.height);

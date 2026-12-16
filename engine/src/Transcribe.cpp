@@ -111,6 +111,7 @@ TranscribeResult transcribe(const std::string& mediaPath, const std::string& mod
     wp.detect_language = false;
     wp.translate = opt.translate;
     wp.token_timestamps = true;
+    if (!opt.prompt.empty()) wp.initial_prompt = opt.prompt.c_str();
     wp.no_context = false;
     wp.suppress_blank = true;
     wp.suppress_nst = true;   // keine „(Musik)“-Tokens
@@ -365,6 +366,82 @@ std::vector<Caption> projectCaptions(const Project& p) {
                 if (c.kind == ClipKind::Title) out.push_back({c.title.text, c.start, c.start + c.duration});
     std::sort(out.begin(), out.end(), [](const Caption& a, const Caption& b) { return a.start < b.start; });
     return out;
+}
+
+bool isFillerWord(const std::string& raw) {
+    std::string w;
+    for (unsigned char c : raw)
+        if (std::isalpha(c) || c >= 0x80) w += static_cast<char>(c < 0x80 ? std::tolower(c) : c);
+    // „äh“ = 0xC3 0xA4 h; Großbuchstaben-Umlaut (Ä = C3 84) auf klein
+    for (std::size_t i = 0; i + 1 < w.size(); ++i)
+        if (static_cast<unsigned char>(w[i]) == 0xC3 && (static_cast<unsigned char>(w[i + 1]) == 0x84 || static_cast<unsigned char>(w[i + 1]) == 0x96))
+            w[i + 1] = static_cast<char>(static_cast<unsigned char>(w[i + 1]) + 0x20);
+    static const char* const fillers[] = {"äh", "ähm", "ääh", "äähm", "öh", "öhm", "eh", "ehm", "hm", "hmm", "mhm", "mh",
+                                          "uh", "uhm", "um", "umm", "erm", "er", "ah", "ahm"};
+    for (const char* f : fillers)
+        if (w == f) return true;
+    return false;
+}
+
+std::vector<TimeRange> findSilences(const std::string& mediaPath, TimeUs from, TimeUs to, const SilenceOptions& opt,
+                                    const std::vector<TranscriptWord>& words, std::string* error) {
+    std::vector<TimeRange> out;
+    // Pegel in 10-ms-Fenstern (Mono, 16 kHz reicht)
+    std::vector<float> pcm;
+    if (!loadMono16k(mediaPath, from, to, pcm, error)) return out;
+    constexpr std::size_t win = 160;   // 10 ms
+    const std::size_t n = pcm.size() / win;
+    if (n < 10) return out;
+    std::vector<double> db(n);
+    for (std::size_t i = 0; i < n; ++i) {
+        double e = 0;
+        for (std::size_t k = 0; k < win; ++k) e += static_cast<double>(pcm[i * win + k]) * pcm[i * win + k];
+        db[i] = 10.0 * std::log10(e / win + 1e-12);
+    }
+    double thr = opt.thresholdDb;
+    if (thr == 0.0) {
+        // Automatisch: Grundrauschen (10. Perzentil) und Sprache (90.) – Schwelle dazwischen,
+        // näher am Rauschen; mindestens 6 dB über dem Rauschen
+        std::vector<double> s = db;
+        std::sort(s.begin(), s.end());
+        const double noise = s[s.size() / 10], speech = s[s.size() * 9 / 10];
+        thr = std::max(noise + 6.0, noise + (speech - noise) * 0.3);
+        thr = std::min(thr, speech - 6.0);
+    }
+    // Leise Fenster mit kurzer Glättung (Sprachlücken in Wörtern nicht zählen)
+    std::vector<bool> quiet(n);
+    for (std::size_t i = 0; i < n; ++i) quiet[i] = db[i] < thr;
+    const auto at = [&](std::size_t i) { return from + static_cast<TimeUs>(i) * 10'000; };
+    std::size_t i = 0;
+    while (i < n) {
+        if (!quiet[i]) {
+            ++i;
+            continue;
+        }
+        std::size_t j = i;
+        while (j < n && quiet[j]) ++j;
+        TimeUs s = at(i), e = at(j);
+        // Anfang/Ende des Materials: ganze Stille weg (ohne Puffer außen)
+        const TimeUs ks = i == 0 ? 0 : opt.keep, ke = j == n ? 0 : opt.keep;
+        if (e - s >= opt.minPause && e - s > ks + ke + 40'000) out.push_back({s + ks, e - ke});
+        i = j;
+    }
+    // Füllwörter (aus der Spracherkennung)
+    if (opt.fillers) {
+        for (const auto& w : words) {
+            if (!isFillerWord(w.text) || w.end <= w.start) continue;
+            out.push_back({std::max(from, w.start - 30'000), std::min(to > from ? to : w.end + 30'000, w.end + 30'000)});
+        }
+    }
+    // Sortieren und zusammenfassen
+    std::sort(out.begin(), out.end(), [](const TimeRange& a, const TimeRange& b) { return a.start < b.start; });
+    std::vector<TimeRange> merged;
+    for (const auto& r : out) {
+        if (r.end <= r.start) continue;
+        if (!merged.empty() && r.start <= merged.back().end + 20'000) merged.back().end = std::max(merged.back().end, r.end);
+        else merged.push_back(r);
+    }
+    return merged;
 }
 
 }  // namespace loggx

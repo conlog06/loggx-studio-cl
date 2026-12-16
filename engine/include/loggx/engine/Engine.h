@@ -302,6 +302,7 @@ struct TranscribeOptions {
     bool translate = false;          // ins Englische übersetzen
     TimeUs from = 0, to = 0;         // Bereich im Quellmaterial (to 0 = bis zum Ende)
     bool beam = true;                // Beam-Suche: genauer, etwas langsamer
+    std::string prompt;              // Vorgabe-Text (z. B. mit „ähm“, damit Füllwörter mitgeschrieben werden)
     bool useGpu = true;
 };
 struct TranscribeResult {
@@ -326,6 +327,21 @@ struct CaptionStyle {
 std::vector<Caption> buildCaptions(const std::vector<TranscriptSegment>& segments, const CaptionStyle& style);
 std::string captionsToSrt(const std::vector<Caption>& captions);
 std::vector<Caption> parseSrt(const std::string& text);
+// ---- Pausen und Füllwörter finden (für „Pausen entfernen“)
+struct SilenceOptions {
+    TimeUs minPause = 600'000;       // kürzere Pausen bleiben
+    TimeUs keep = 120'000;           // so viel Luft bleibt vor/nach dem Gesprochenen
+    double thresholdDb = 0.0;        // 0 = automatisch (Grundrauschen + Abstand), sonst dBFS
+    bool fillers = false;            // „äh“, „ähm“, „uh“ … aus dem Transkript
+};
+struct TimeRange {
+    TimeUs start = 0, end = 0;
+};
+// Bereiche im Quellmaterial [from, to), die weg können. words: Wortzeiten im
+// Quellmaterial (für Füllwörter; leer = nur Pausen nach Pegel).
+std::vector<TimeRange> findSilences(const std::string& mediaPath, TimeUs from, TimeUs to, const SilenceOptions& options,
+                                    const std::vector<TranscriptWord>& words = {}, std::string* error = nullptr);
+bool isFillerWord(const std::string& word);
 // Zeiten eines Transkripts (Quellmaterial) auf die Timeline eines Clips abbilden
 std::vector<TranscriptSegment> segmentsOnTimeline(const Clip& clip, const std::vector<TranscriptSegment>& segments);
 // Untertitel als Titel-Clips auf die oberste Spur „Untertitel“ legen (alte dort ersetzen)

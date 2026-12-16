@@ -501,6 +501,44 @@ std::string Project::splitClip(const std::string& clipId, TimeUs at) {
     return right.id;
 }
 
+TimeUs Project::rippleDeleteRange(TimeUs a, TimeUs b) {
+    if (b <= a) return 0;
+    const TimeUs len = b - a;
+    for (Track& t : tracks) {
+        std::vector<Clip> out;
+        out.reserve(t.clips.size() + 1);
+        for (const Clip& c : t.clips) {
+            if (c.end() <= a) {
+                out.push_back(c);
+            } else if (c.start >= b) {
+                Clip m = c;
+                m.start -= len;
+                out.push_back(m);
+            } else {
+                if (a - c.start >= kMinClipDuration) {   // linker Rest
+                    Clip l = c;
+                    l.duration = a - c.start;
+                    l.fadeOut = 0;
+                    out.push_back(l);
+                }
+                if (c.end() - b >= kMinClipDuration) {   // rechter Rest
+                    Clip r = c;
+                    if (a - c.start >= kMinClipDuration) r.id = "c" + std::to_string(nextId++);
+                    r.in = c.sourceTime(b);
+                    r.start = a;
+                    r.duration = c.end() - b;
+                    shiftKeys(r, b - c.start);
+                    r.fadeIn = 0;
+                    out.push_back(r);
+                }
+            }
+        }
+        t.clips = std::move(out);
+        sortClips(t);
+    }
+    return len;
+}
+
 bool Project::moveClip(const std::string& clipId, const std::string& targetTrackId,
                        TimeUs newStart) {
     Track* from = nullptr;

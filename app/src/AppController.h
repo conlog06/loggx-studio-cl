@@ -337,6 +337,9 @@ public:
     int subtitleCount() const;
     Q_INVOKABLE bool autoSubtitles(int style, const QString& language, int quality, bool onlySelected, bool translate = false);
     Q_INVOKABLE bool restyleSubtitles(int style);
+    // Pausen (und optional „äh“/„ähm“) aus den Clips mit Ton schneiden – alle Spuren rücken nach.
+    // thresholdDb 0 = automatisch
+    Q_INVOKABLE bool removePauses(double minPauseSec, double keepSec, double thresholdDb, bool fillers, bool onlySelected);
     Q_INVOKABLE bool exportSubtitles(const QString& path);
     Q_INVOKABLE bool importSubtitles(const QString& path, int style = 0);
     // KI-Freistellung: 0 schnell (mitgeliefert), 1 Personen beste Qualität (Download)

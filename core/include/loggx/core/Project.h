@@ -288,6 +288,9 @@ struct Project {
     // Stelle ab start; die Spur muss zur Art des Clips passen.
     std::string pasteClip(const Clip& source, const std::string& trackId, TimeUs start);
     std::string splitClip(const std::string& clipId, TimeUs at);
+    // Zeitbereich [from, to) aus allen Spuren schneiden, alles danach rückt
+    // nach (Ton und Bild bleiben synchron). Rückgabe: entfernte Dauer.
+    TimeUs rippleDeleteRange(TimeUs from, TimeUs to);
     bool moveClip(const std::string& clipId, const std::string& targetTrackId, TimeUs newStart);
     bool trimClipStart(const std::string& clipId, TimeUs newStart);
     bool trimClipEnd(const std::string& clipId, TimeUs newEnd);

@@ -544,6 +544,35 @@ int main(int argc, char** argv) {
         v.undo();
         v.undo();
         CHECK(v.subtitleCount() == 0);
+        // Pausen entfernen: Ton mit 1,2 s Pause in der Mitte
+        {
+            const QString wav = dir.filePath("pausen.wav");
+            loggx::ExportSettings es;
+            es.path = wav.toStdString();
+            es.video = false;
+            loggx::Exporter e;
+            CHECK(e.open(es));
+            std::vector<float> st(48000 * 4 * 2);
+            for (std::size_t i = 0; i < st.size() / 2; ++i) {
+                const double t = static_cast<double>(i) / 48000;
+                const bool speak = t < 1.4 || t >= 2.6;
+                st[i * 2] = st[i * 2 + 1] = speak ? 0.3f * static_cast<float>(std::sin(t * 2 * 3.14159265 * 200)) : 0.0f;
+            }
+            CHECK(e.writeAudio(st.data(), st.size() / 2) && e.finish());
+            AppController q;
+            q.newFromTemplate(false, 1280, 720, 30, 120);
+            q.importMedia({QUrl::fromLocalFile(wav)});
+            CHECK(waitFor([&] { return q.assets().size() == 1; }, 10000));
+            CHECK(q.addAssetToTimeline(q.assets().first().toMap().value(QStringLiteral("id")).toString()));
+            const double before = q.duration();
+            CHECK(q.removePauses(0.5, 0.1, 0, false, false));
+            CHECK(waitFor([&] { return !q.working() && q.duration() < before - 0.5; }, 30000));
+            std::printf("Pausen entfernen: %.2f s → %.2f s\n", before, q.duration());
+            CHECK(std::abs((before - q.duration()) - 1.0) < 0.06);
+            q.undo();
+            CHECK(std::abs(q.duration() - before) < 0.01);
+            q.discardRecovery();
+        }
         // Echte Erkennung, wenn Modell + Sprachprobe da sind (LOGGX_WHISPER_DIR)
         const QByteArray wdir = qgetenv("LOGGX_WHISPER_DIR");
         if (!wdir.isEmpty() && v.subtitlesAvailable()) {

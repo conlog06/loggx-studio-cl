@@ -251,6 +251,58 @@ ApplicationWindow {
             }
         }
     }
+    // Pausen und Füllwörter entfernen
+    Dialog {
+        id: pauseDialog
+        title: qsTr("Pausen entfernen")
+        modal: true
+        anchors.centerIn: parent
+        width: 500
+        standardButtons: Dialog.Cancel
+        footer: DialogButtonBox {
+            Button { text: qsTr("Pausen entfernen"); highlighted: true; enabled: !app.working; DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole }
+            Button { text: qsTr("Abbrechen"); DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+        }
+        onAccepted: app.removePauses(pauseMin.value / 10, pauseKeep.value / 100, pauseSens.currentIndex === 0 ? 0 : [-50, -42, -34][pauseSens.currentIndex - 1],
+                                     pauseFillers.checked, pauseOnlySel.checked)
+        contentItem: GridLayout {
+            columns: 2
+            columnSpacing: 12
+            rowSpacing: 8
+            Label {
+                Layout.columnSpan: 2
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                color: Theme.dim
+                text: qsTr("Schneidet stille Stellen aus dem Ton (Kamera- oder Mikrofonspur) raus. Alle Spuren rücken nach, Bild und Ton bleiben synchron. Rückgängig mit Strg+Z.")
+            }
+            Label { text: qsTr("Pausen ab") }
+            SpinBox {
+                id: pauseMin
+                from: 2; to: 50; value: 6; stepSize: 1
+                textFromValue: function (v) { return (v / 10).toLocaleString(Qt.locale(), "f", 1) + " s" }
+                valueFromText: function (t) { return Math.round(Number.fromLocaleString(Qt.locale(), t.replace(" s", "")) * 10) }
+            }
+            Label { text: qsTr("Luft behalten") }
+            SpinBox {
+                id: pauseKeep
+                from: 0; to: 50; value: 12; stepSize: 2
+                textFromValue: function (v) { return (v / 100).toLocaleString(Qt.locale(), "f", 2) + " s" }
+                valueFromText: function (t) { return Math.round(Number.fromLocaleString(Qt.locale(), t.replace(" s", "")) * 100) }
+            }
+            Label { text: qsTr("Was ist leise?") }
+            ComboBox {
+                id: pauseSens
+                Layout.fillWidth: true
+                model: [qsTr("Automatisch"), qsTr("Sehr leise (−50 dB)"), qsTr("Leise (−42 dB)"), qsTr("Auch Hintergrundgeräusche (−34 dB)")]
+            }
+            Item { width: 1 }
+            CheckBox { id: pauseFillers; text: qsTr("Auch „äh“, „ähm“ entfernen (Spracherkennung, langsamer)"); enabled: app.subtitlesAvailable }
+            Item { width: 1 }
+            CheckBox { id: pauseOnlySel; text: qsTr("Nur der gewählte Clip") }
+        }
+    }
+
     // Automatische Untertitel (Whisper, offline)
     FileDialog {
         id: srtSaveDialog
@@ -627,6 +679,7 @@ ApplicationWindow {
             onImportRequested: importDialog.open()
             onMulticamRequested: multicamDialog.open()
             onSubtitlesRequested: subtitleDialog.open()
+            onPausesRequested: pauseDialog.open()
             onOpenPage: function (p) { window.page = p }
         }
         ColorPage {}

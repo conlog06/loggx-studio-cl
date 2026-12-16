@@ -1463,6 +1463,65 @@ void testCaptions() {
     for (const auto& c : cap) std::printf("  %5.2f–%5.2f %s\n", c.start / 1e6, c.end / 1e6, c.text.c_str());
 }
 
+// Pausen entfernen: Sprech-Abschnitte (Rauschen-moduliert) mit Lücken, leises Rauschen dazwischen
+void testSilences(const fs::path& dir) {
+    constexpr int R = 48000;
+    // 1 s Sprache, 1,2 s Pause, 2 s Sprache, 0,3 s Pause (bleibt), 1 s Sprache, 0,8 s Pause am Ende
+    const double parts[][2] = {{0, 1.0}, {2.2, 4.2}, {4.5, 5.5}};
+    const double total = 6.3;
+    std::vector<float> st(static_cast<std::size_t>(R * total) * 2);
+    std::mt19937 rng(7);
+    std::uniform_real_distribution<float> U(-1, 1);
+    for (std::size_t i = 0; i < st.size() / 2; ++i) {
+        const double t = static_cast<double>(i) / R;
+        float v = 0.003f * U(rng);   // Grundrauschen
+        for (const auto& p : parts)
+            if (t >= p[0] && t < p[1]) v += 0.3f * static_cast<float>(std::sin(2 * 3.14159265358979 * 180 * t) * (0.6 + 0.4 * std::sin(2 * 3.14159265 * 4 * t)));
+        st[i * 2] = st[i * 2 + 1] = v;
+    }
+    const std::string wav = (dir / "rede.wav").string();
+    {
+        ExportSettings s;
+        s.path = wav;
+        s.video = false;
+        Exporter e;
+        CHECK(e.open(s));
+        CHECK(e.writeAudio(st.data(), st.size() / 2) && e.finish());
+    }
+    SilenceOptions o;
+    o.minPause = 500'000;
+    o.keep = 100'000;
+    auto cuts = findSilences(wav, 0, 0, o);
+    for (const auto& c : cuts) std::printf("  Pause %.2f–%.2f s\n", c.start / 1e6, c.end / 1e6);
+    CHECK(cuts.size() == 2);   // die 1,2-s-Pause und die Stille am Ende; 0,3 s bleibt
+    if (cuts.size() == 2) {
+        CHECK(std::abs(cuts[0].start / 1e6 - 1.1) < 0.05 && std::abs(cuts[0].end / 1e6 - 2.1) < 0.05);
+        CHECK(std::abs(cuts[1].start / 1e6 - 5.6) < 0.05 && cuts[1].end / 1e6 > 6.2);
+    }
+    // Füllwörter aus dem Transkript
+    CHECK(isFillerWord(" Äh,") && isFillerWord("ähm") && isFillerWord("Um") && !isFillerWord("Ähnlich") && !isFillerWord("um's"));
+    o.fillers = true;
+    const std::vector<TranscriptWord> words = {{"Hallo", 100'000, 500'000}, {"ähm", 2'500'000, 2'800'000}};
+    cuts = findSilences(wav, 0, 0, o, words);
+    CHECK(cuts.size() == 3 && std::abs(cuts[1].start / 1e6 - 2.47) < 0.01);
+    // Auf der Timeline: Bereich aus allen Spuren schneiden, Rest rückt nach
+    Project p = Project::createDefault();
+    MediaAsset a;
+    CHECK(probeMedia(wav, a));
+    const std::string asset = p.addAsset(a);
+    std::size_t at = 0;
+    while (at < p.tracks.size() && p.tracks[at].kind != TrackKind::Audio) ++at;
+    CHECK(at < p.tracks.size());
+    const std::string clip = p.addClip(p.tracks[at].id, asset, 0);
+    const std::string title = p.addTitleClip(p.tracks[0].id, 3'000'000, "Text");
+    const TimeUs before = p.duration();
+    CHECK(p.rippleDeleteRange(1'100'000, 2'100'000) == 1'000'000);
+    CHECK(p.tracks[at].clips.size() == 2 && p.tracks[at].clips[1].start == 1'100'000 && p.tracks[at].clips[1].in == 2'100'000);
+    CHECK(p.findClip(title)->start == 2'000'000);
+    CHECK(p.duration() == before - 1'000'000);
+    (void)clip;
+}
+
 void testMulticam() {
     using loggx::Project;
     Project p = Project::createDefault();
@@ -1637,6 +1696,7 @@ int main() {
     testDjTransitions();
     testDemucs();
     testCaptions();
+    testSilences(dir);
     testPluginHost();
     testTempoDetection();
     testAi(dir);
