@@ -545,6 +545,7 @@ void DjController::analyzeNext() {
         result->ok = true;
     });
     connect(thread, &QThread::finished, this, [this, thread, path, result] {
+        thread->wait();   // „finished“ kommt kurz vor dem echten Thread-Ende
         thread->deleteLater();
         m_analyzing = false;
         if (Entry* e = entry(path)) {
@@ -645,6 +646,7 @@ void DjController::prepareStems(const QString& path) {
             }
         });
         connect(thread, &QThread::finished, this, [this, thread, path, dir, result, mode] {
+            thread->wait();   // „finished“ kommt kurz vor dem echten Thread-Ende
             thread->deleteLater();
             m_working = false;
             emit workChanged();
@@ -806,6 +808,7 @@ void DjController::loadTrack(int deck, const QString& path) {
         *track = loadDjTrack(str(path), rate, error.get(), stems ? &files : nullptr);
     });
     connect(thread, &QThread::finished, this, [this, thread, deck, path, track, error] {
+        thread->wait();   // „finished“ kommt kurz vor dem echten Thread-Ende
         thread->deleteLater();
         m_loading[static_cast<std::size_t>(deck)] = false;
         if (!*track) {

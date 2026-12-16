@@ -32,6 +32,9 @@ void AppController::runTask(const QString& label, TaskWorker::Job job, std::func
         emit workChanged();
     }, Qt::QueuedConnection);
     connect(m_task, &QThread::finished, this, [this, finished] {
+        // „finished“ kommt kurz vor dem echten Ende des Threads: abwarten,
+        // sonst kann ein früh gelöschtes Objekt den noch laufenden Thread treffen
+        m_task->wait();
         m_task->deleteLater();
         if (finished) finished();
         m_task = nullptr;
