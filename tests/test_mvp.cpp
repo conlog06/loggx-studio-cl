@@ -738,7 +738,11 @@ void testBeatsAndLive(const fs::path& dir) {
     {
         const fs::path pl = dir / "Listen";
         fs::create_directories(pl / "Musik");
-        const std::string a = (pl / "Musik" / "Grüße.mp3").string(), m = (pl / "set.m3u8").string();
+        auto u8 = [](const fs::path& x) {
+            const auto s = x.generic_u8string();
+            return std::string(s.begin(), s.end());
+        };
+        const std::string a = u8(pl / "Musik" / fs::path(u8"Grüße.mp3")), m = u8(pl / "set.m3u8");
         CHECK(writeM3u(m, {{a, "Grüße", "Künstler", 201.4}, {"https://radio.example/stream", "Radio", "", -1}}));
         std::ifstream in(m);
         std::string all((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
@@ -750,14 +754,14 @@ void testBeatsAndLive(const fs::path& dir) {
             std::ofstream o(pl / "alt.m3u", std::ios::binary);
             o << "#EXTM3U\r\n#EXTINF:10,Gr\xFC\xDF" "e\r\nMusik\\Gr\xFC\xDF" "e.mp3\r\nfile:///tmp/a%20b.mp3\r\n";
         }
-        back = readM3u((pl / "alt.m3u").string());
+        back = readM3u(u8(pl / "alt.m3u"));
         CHECK(back.size() == 2 && back[0].title == "Grüße" && back[0].path == a && back[1].path == "/tmp/a b.mp3");
         {
             std::ofstream o(pl / "hls.m3u8");
             o << "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\nseg0.ts\n";
         }
         bool hls = false;
-        CHECK(readM3u((pl / "hls.m3u8").string(), nullptr, &hls).empty() && hls);
+        CHECK(readM3u(u8(pl / "hls.m3u8"), nullptr, &hls).empty() && hls);
     }
     // Stille: kein Tempo
     std::vector<float> silence(kRate * 4, 0.0f);

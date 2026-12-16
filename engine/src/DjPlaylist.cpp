@@ -157,7 +157,8 @@ std::vector<PlaylistItem> readM3u(const std::string& file, std::string* error, b
             fs::path fp = upath(p);
             // Windows-Laufwerk (C:/…) gilt auch unter anderen Systemen als absolut
             const bool drive = p.size() > 2 && p[1] == ':' && p[2] == '/';
-            if (!fp.is_absolute() && !drive) fp = base / fp;
+            // „/…“ gilt überall als absolut (unter Windows: Laufwerk der Liste)
+            if (!fp.is_absolute() && !drive && p[0] != '/') fp = base / fp;
             item.path = drive ? p : ustr(fp.lexically_normal());
         }
         out.push_back(std::move(item));
