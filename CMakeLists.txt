@@ -89,7 +89,7 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/license/public_key.txt)
   string(STRIP "${LOGGX_LICENSE_PUBKEY}" LOGGX_LICENSE_PUBKEY)
 endif()
 
-add_library(loggx_media STATIC media/src/Readers.cpp media/src/Exporter.cpp media/src/Raw.cpp media/src/Remux.cpp)
+add_library(loggx_media STATIC media/src/Readers.cpp media/src/Exporter.cpp media/src/Raw.cpp media/src/Remux.cpp media/src/ColorConv.cpp)
 target_include_directories(loggx_media PUBLIC media/include)
 target_link_libraries(loggx_media PUBLIC loggx_core PRIVATE loggx_ffmpeg)
 

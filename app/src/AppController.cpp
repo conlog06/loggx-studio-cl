@@ -283,6 +283,20 @@ void AppController::setProjectFormat(int width, int height, int fpsNum, int fpsD
     setStatus(tr("Projektformat: %1").arg(formatInfo()));
 }
 
+void AppController::setProjectHdr(bool on) {
+    if (on == m_project.hdr) return;
+    apply([&](Project& p) {
+        p.hdr = on;
+        return true;
+    });
+    setStatus(on ? tr("HDR-Projekt (HLG): HDR-Videos behalten ihre Lichter, SDR-Material liegt auf 75 % – Vorschau zeigt eine SDR-Ansicht")
+                 : tr("SDR-Projekt: HDR-Videos werden fürs normale Bild umgerechnet (Tone-Mapping)"));
+}
+
+bool AppController::hasHdrMedia() const {
+    return std::any_of(m_project.assets.begin(), m_project.assets.end(), [](const MediaAsset& a) { return !a.hdr.empty(); });
+}
+
 // ---------------------------------------------------- Automatisch sichern
 
 QString AppController::autosaveDir() {
@@ -367,6 +381,7 @@ QVariantList AppController::assets() const {
         m[QStringLiteral("hasVideo")] = a.hasVideo;
         m[QStringLiteral("hasAudio")] = a.hasAudio;
         m[QStringLiteral("isStill")] = a.isStill;
+        m[QStringLiteral("hdr")] = qstr(a.hdr);
         QString info;
         if (a.isStill)
             info = tr("Bild · %1×%2").arg(a.width).arg(a.height);
@@ -461,8 +476,13 @@ void AppController::importMedia(const QList<QUrl>& urls) {
         setStatus(tr("Import fehlgeschlagen – %1").arg(lastError));
     else if (!videoWarning.isEmpty())
         setStatus(videoWarning);
-    else if (added > 0)
-        setStatus(tr("%1 Datei(en) importiert").arg(added));
+    else if (added > 0) {
+        const bool hdrNew = std::any_of(m_project.assets.end() - added, m_project.assets.end(), [](const MediaAsset& a) { return !a.hdr.empty(); });
+        if (hdrNew && !m_project.hdr)
+            setStatus(tr("%1 Datei(en) importiert – HDR-Video erkannt: wird fürs SDR-Bild umgerechnet. Für HDR-Export: Projekt → HDR (HLG)").arg(added));
+        else
+            setStatus(tr("%1 Datei(en) importiert").arg(added));
+    }
     for (const QString& s : streams) importStream(s);   // nacheinander (einer läuft, weitere werden gemeldet)
 }
 
@@ -1257,6 +1277,7 @@ void AppController::exportVideo(const QUrl& url, int width, int height, int code
                                 : ExportSettings::Codec::H264;
     settings.quality = std::clamp(quality, 0, 3);
     settings.hdr = hdr && codec >= 1;   // HDR (HLG) nur mit H.265, ProRes oder AV1
+    settings.inputHlg = m_project.hdr;  // HDR-Projekt: Bilder sind schon HLG (bei SDR-Export umrechnen)
     startExport(settings, ExportWorker::Video);
 }
 

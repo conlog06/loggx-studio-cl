@@ -238,6 +238,68 @@ void testHdr(const fs::path& dir) {
     CHECK(!e2.open(h264, &error));
 }
 
+// HDR-Material lesen: HLG-Datei in SDR (Tone-Mapping) und HLG (durchgereicht)
+void testHdrSources(const fs::path& dir) {
+    // Farbfunktionen: SDR-Weiß ↔ 75 % HLG, Schwarz bleibt Schwarz
+    std::uint8_t px[8] = {255, 255, 255, 255, 0, 0, 0, 128};
+    sdrToHlg(px, 2);
+    std::printf("SDR-Weiß → HLG %d, Schwarz → %d, Alpha %d\n", px[0], px[4], px[7]);
+    CHECK(std::abs(px[0] - 191) <= 2 && px[1] == px[0] && px[4] == 0 && px[7] == 128);
+    hlgToSdr(px, 2);
+    std::printf("… zurück nach SDR: %d\n", px[0]);
+    CHECK(px[0] >= 240 && px[0] <= 252 && px[4] == 0);
+    // HDR-Datei: links HLG 100 % (Spitzlicht), rechts 75 % (SDR-Weiß), Bilder schon HLG
+    ExportSettings s;
+    s.path = (dir / "hlg_src.mp4").string();
+    s.width = kW;
+    s.height = kH;
+    s.fpsNum = kFps;
+    s.sampleRate = kRate;
+    s.codec = ExportSettings::Codec::H265;
+    s.hdr = true;
+    s.inputHlg = true;
+    s.audio = false;
+    Exporter e;
+    std::string error;
+    if (!e.open(s, &error)) {
+        std::printf("HDR-Quellen übersprungen: %s\n", error.c_str());
+        return;
+    }
+    std::vector<std::uint8_t> image(static_cast<std::size_t>(kW) * kH * 4, 255);
+    for (int y = 0; y < kH; ++y)
+        for (int x = kW / 2; x < kW; ++x)
+            for (int k = 0; k < 3; ++k) image[(static_cast<std::size_t>(y) * kW + x) * 4 + static_cast<std::size_t>(k)] = 191;
+    for (int i = 0; i < 6; ++i) CHECK(e.writeVideoFrame(image.data()));
+    CHECK(e.finish(&error));
+    MediaAsset a;
+    CHECK(probeMedia(s.path, a) && a.hdr == "HLG");
+    VideoReader r;
+    CHECK(r.open(s.path) && r.hdrTransfer() == "HLG");
+    std::vector<std::uint8_t> out;
+    const int w = kW / 4, h = kH / 4;
+    auto at = [&](int x) { return static_cast<int>(out[(static_cast<std::size_t>(h / 2) * w + x) * 4 + 1]); };
+    CHECK(r.frameAt(0, w, h, out));
+    std::printf("HDR → SDR: Spitzlicht %d, SDR-Weiß %d\n", at(w / 8), at(w * 7 / 8));
+    CHECK(at(w / 8) >= 250 && at(w * 7 / 8) >= 236 && at(w * 7 / 8) <= 252 && at(w / 8) > at(w * 7 / 8));
+    r.setColorTarget(ColorTarget::Hlg);
+    CHECK(r.frameAt(0, w, h, out));
+    std::printf("HDR → HLG: Spitzlicht %d, SDR-Weiß %d\n", at(w / 8), at(w * 7 / 8));
+    CHECK(std::abs(at(w / 8) - 255) <= 4 && std::abs(at(w * 7 / 8) - 191) <= 4);
+    // HDR-Projekt als SDR (H.264) ausgeben: wird umgerechnet, nicht flau
+    ExportSettings sdr = s;
+    sdr.path = (dir / "hlg_to_sdr.mp4").string();
+    sdr.codec = ExportSettings::Codec::H264;
+    sdr.hdr = false;
+    Exporter e2;
+    CHECK(e2.open(sdr, &error));
+    for (int i = 0; i < 3; ++i) CHECK(e2.writeVideoFrame(image.data()));
+    CHECK(e2.finish(&error));
+    VideoReader r2;
+    CHECK(r2.open(sdr.path) && r2.frameAt(0, w, h, out) && r2.hdrTransfer().empty());
+    std::printf("HDR-Projekt → SDR-Datei: Spitzlicht %d, SDR-Weiß %d\n", at(w / 8), at(w * 7 / 8));
+    CHECK(at(w / 8) >= 245 && at(w * 7 / 8) >= 232);
+}
+
 // HLS: zwei TS-Segmente + Liste → MP4 ohne Neukodieren
 void testHls(const fs::path& dir) {
     const fs::path hls = dir / "hls";
@@ -731,6 +793,7 @@ int main() {
     testProRes(dir);
     testHdr(dir);
     testHls(dir);
+    testHdrSources(dir);
     testAv1(dir);
     testRaw(dir);
     testAudioSync(dir);

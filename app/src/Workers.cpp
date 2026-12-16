@@ -70,6 +70,8 @@ void PreviewWorker::run() {
         QElapsedTimer timer;
         timer.start();
         compositor.render(time, w, h, pixels);
+        // HDR-Projekt: Bild ist HLG-Signal → für den (SDR-)Bildschirm umrechnen
+        if (current->hdr) hlgToSdr(pixels.data(), static_cast<std::size_t>(w) * h);
 
         QImage image(w, h, QImage::Format_RGBA8888);
         for (int y = 0; y < h; ++y)

@@ -130,6 +130,19 @@ ColumnLayout {
             }
         }
 
+        Label { text: qsTr("Farbraum"); visible: !root.showMusic || app.hasHdrMedia || app.projectHdr }
+        ComboBox {
+            id: hdrBoxForm
+            visible: !root.showMusic || app.hasHdrMedia || app.projectHdr
+            Layout.fillWidth: true
+            model: [qsTr("SDR (Rec. 709)"), qsTr("HDR (HLG, Rec. 2020)")]
+            currentIndex: app.projectHdr ? 1 : 0
+            onActivated: function (i) { app.projectHdr = i === 1 }
+            ToolTip.visible: hovered
+            ToolTip.delay: 500
+            ToolTip.text: qsTr("HDR: Lichter aus HDR-Videos (iPhone, Kamera) bleiben beim HDR-Export erhalten. SDR: HDR-Videos werden fürs normale Bild umgerechnet.")
+        }
+
         Label { text: qsTr("Tempo"); visible: root.showMusic }
         RowLayout {
             visible: root.showMusic

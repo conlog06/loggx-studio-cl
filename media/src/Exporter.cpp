@@ -137,8 +137,22 @@ struct Exporter::Impl {
             hlgLut[static_cast<std::size_t>(i)] = static_cast<std::uint16_t>(std::clamp(v, 0.0, 1.0) * 65535.0 + 0.5);
         }
     }
+    bool inputHlg = false;
+    std::vector<std::uint8_t> sdrCopy;
     void convertHdr(const std::uint8_t* rgba, int w, int h) {
         rgb48.resize(static_cast<std::size_t>(w) * h * 3);
+        if (inputHlg) {
+            // Schon HLG-Signal (HDR-Projekt): auf 16 Bit, mit feinem Rauschen gegen Stufen
+            std::uint32_t seed = 0x9e3779b9u + static_cast<std::uint32_t>(videoFrames);
+            for (std::size_t i = 0, n = static_cast<std::size_t>(w) * h; i < n; ++i)
+                for (int k = 0; k < 3; ++k) {
+                    seed = seed * 1664525u + 1013904223u;
+                    const int dither = static_cast<int>(seed >> 24) - 128;   // ±½ Stufe
+                    rgb48[i * 3 + static_cast<std::size_t>(k)] =
+                        static_cast<std::uint16_t>(std::clamp(rgba[i * 4 + static_cast<std::size_t>(k)] * 257 + dither, 0, 65535));
+                }
+            return;
+        }
         // BT.709 → BT.2020 (lineare Primärfarben, BT.2087)
         static const float m[9] = {0.6274f, 0.3293f, 0.0433f, 0.0691f, 0.9195f, 0.0114f, 0.0164f, 0.0880f, 0.8956f};
         for (std::size_t i = 0, n = static_cast<std::size_t>(w) * h; i < n; ++i) {
@@ -476,6 +490,7 @@ bool Exporter::open(const ExportSettings& settings, std::string* error) {
     d->vframe->width = s.width;
     d->vframe->height = s.height;
     d->hdr = s.hdr;
+    d->inputHlg = s.inputHlg;
     if (d->hdr) d->initHdr();
     d->sws = sws_getContext(s.width, s.height, d->hdr ? AV_PIX_FMT_RGB48LE : AV_PIX_FMT_RGBA, s.width, s.height,
                             d->venc->pix_fmt, SWS_BILINEAR, nullptr, nullptr, nullptr);
@@ -520,6 +535,11 @@ bool Exporter::writeVideoFrame(const std::uint8_t* rgba) {
     if (av_frame_make_writable(d->vframe) < 0) return false;
     const std::uint8_t* src[4] = {rgba, nullptr, nullptr, nullptr};
     int srcStride[4] = {d->s.width * 4, 0, 0, 0};
+    if (d->inputHlg && !d->hdr) {   // HDR-Projekt als SDR ausgeben
+        d->sdrCopy.assign(rgba, rgba + static_cast<std::size_t>(d->s.width) * d->s.height * 4);
+        hlgToSdr(d->sdrCopy.data(), static_cast<std::size_t>(d->s.width) * d->s.height);
+        src[0] = d->sdrCopy.data();
+    }
     if (d->hdr) {
         d->convertHdr(rgba, d->s.width, d->s.height);
         src[0] = reinterpret_cast<const std::uint8_t*>(d->rgb48.data());

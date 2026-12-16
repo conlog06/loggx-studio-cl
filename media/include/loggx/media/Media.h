@@ -35,6 +35,16 @@ bool hardwareDecoding();
 // oder leer, wenn keiner verfügbar ist (wird beim ersten Aufruf geprüft).
 std::string hardwareDecoderName();
 
+// ---- Farbräume (HDR)
+// Arbeitsfarbraum für Bilder: SDR (BT.709, Gamma 2.4) oder HLG-Signal (BT.2020,
+// SDR-Weiß bei 75 % nach BT.2408). HDR-Quellen (PQ/HLG) werden beim Lesen
+// passend umgerechnet (für SDR mit Tone-Mapping).
+enum class ColorTarget { Sdr = 0, Hlg = 1 };
+// RGBA in place: HLG-Signal (BT.2020) → SDR (BT.709, Tone-Mapping); Alpha bleibt
+void hlgToSdr(std::uint8_t* rgba, std::size_t pixels);
+// RGBA in place: SDR (BT.709) → HLG-Signal (BT.2020, SDR-Weiß = 75 %)
+void sdrToHlg(std::uint8_t* rgba, std::size_t pixels);
+
 class VideoReader {
 public:
     VideoReader();
@@ -46,6 +56,10 @@ public:
     bool isOpen() const;
     bool hasAlpha() const;
     bool hardwareAccelerated() const;   // dekodiert gerade auf der Grafikkarte?
+    // Ziel-Farbraum der gelieferten Bilder (Standard SDR)
+    void setColorTarget(ColorTarget target);
+    // Übertragungskurve der Quelle: "PQ", "HLG" oder leer (SDR)
+    std::string hdrTransfer() const;
     // Schreibt w*h*4 Bytes RGBA (nicht vormultipliziert) nach `rgba`.
     bool frameAt(TimeUs t, int w, int h, std::vector<std::uint8_t>& rgba);
 
@@ -87,6 +101,9 @@ struct ExportSettings {
     // HDR (HLG nach BT.2100/BT.2408): BT.2020, 10 Bit; SDR-Weiß = 75 % HLG.
     // Nur H.265 und ProRes.
     bool hdr = false;
+    // Die übergebenen Bilder sind schon HLG-Signal (HDR-Projekt): bei HDR
+    // unverändert schreiben, bei SDR-Export nach SDR umrechnen
+    bool inputHlg = false;
     int audioBitrate = 192000;
     bool audio = true;
     // false = reine Audiodatei. Der Codec folgt dann der Dateiendung:

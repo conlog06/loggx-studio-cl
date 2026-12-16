@@ -44,6 +44,7 @@ RemuxResult remuxToMp4(const std::string& input, const std::string& output, cons
     // HLS lädt Segmente über weitere Protokolle; lokale Segmente mit beliebiger Endung
     av_dict_set(&opts, "protocol_whitelist", "file,http,https,tcp,tls,crypto,data,httpproxy", 0);
     av_dict_set(&opts, "allowed_extensions", "ALL", 0);
+    av_dict_set(&opts, "extension_picky", "0", 0);   // FFmpeg ≥ 7: Segmente mit anderer Endung zulassen
     av_dict_set(&opts, "rw_timeout", "20000000", 0);   // 20 s ohne Daten = Fehler
     AVFormatContext* in = nullptr;
     int rc = avformat_open_input(&in, input.c_str(), nullptr, &opts);

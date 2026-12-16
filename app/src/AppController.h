@@ -36,6 +36,8 @@ class AppController : public QObject {
     Q_PROPERTY(bool dirty READ dirty NOTIFY fileChanged)
     Q_PROPERTY(QString formatInfo READ formatInfo NOTIFY projectChanged)
     Q_PROPERTY(int projectWidth READ projectWidth NOTIFY projectChanged)
+    Q_PROPERTY(bool projectHdr READ projectHdr WRITE setProjectHdr NOTIFY projectChanged)
+    Q_PROPERTY(bool hasHdrMedia READ hasHdrMedia NOTIFY projectChanged)
     Q_PROPERTY(int projectHeight READ projectHeight NOTIFY projectChanged)
     Q_PROPERTY(int projectFps READ projectFps NOTIFY projectChanged)
     Q_PROPERTY(double position READ position NOTIFY positionChanged)
@@ -156,6 +158,9 @@ public:
     bool dirty() const { return m_dirty; }
     QString formatInfo() const;
     int projectWidth() const { return m_project.width; }
+    bool projectHdr() const { return m_project.hdr; }
+    void setProjectHdr(bool on);
+    bool hasHdrMedia() const;
     int projectHeight() const { return m_project.height; }
     int projectFps() const { return static_cast<int>(std::lround(m_project.fps())); }
     double position() const { return m_position / 1e6; }

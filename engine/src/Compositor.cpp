@@ -462,6 +462,7 @@ void Compositor::drawClip(const Clip& clip, TimeUs t, int w, int h, std::vector<
             source->failed = !source->reader.open(asset->path);
         }
         if (source->failed) return;
+        source->reader.setColorTarget(m_project->hdr ? ColorTarget::Hlg : ColorTarget::Sdr);
         // Seitenverhältnis erhalten und ins Bild einpassen.
         const double fit = std::min(static_cast<double>(w) / asset->width,
                                     static_cast<double>(h) / asset->height);
@@ -500,12 +501,14 @@ void Compositor::drawClip(const Clip& clip, TimeUs t, int w, int h, std::vector<
         lw = w;
         lh = h;
         auto& cache = m_titleCache[clip.id];
-        const std::string key = titleKey(clip.title, w, h);
+        const std::string key = titleKey(clip.title, w, h) + (m_project->hdr ? "|hlg" : "");
         if (cache.key != key) {
             cache.rgba.assign(static_cast<std::size_t>(w) * h * 4, 0);
             m_titles(clip.title, w, h, cache.rgba);
             if (cache.rgba.size() != static_cast<std::size_t>(w) * h * 4)
                 cache.rgba.assign(static_cast<std::size_t>(w) * h * 4, 0);
+            // HDR-Projekt: Titel sind SDR-Grafik → auf 75 % HLG (nicht blendend hell)
+            if (m_project->hdr) sdrToHlg(cache.rgba.data(), static_cast<std::size_t>(w) * h);
             cache.key = key;
         }
         m_layer = cache.rgba;

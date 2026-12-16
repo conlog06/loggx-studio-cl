@@ -9,6 +9,7 @@
 #include <thread>
 #include <vector>
 
+#include "ColorConv.h"
 #include "FFmpegUtil.h"
 
 namespace loggx {
@@ -204,6 +205,7 @@ bool probeMedia(const std::string& path, MediaAsset& out, std::string* error) {
         const AVStream* st = fmt->streams[v];
         a.hasVideo = true;
         a.videoCodec = avcodec_get_name(st->codecpar->codec_id);
+        a.hdr = st->codecpar->color_trc == AVCOL_TRC_SMPTE2084 ? "PQ" : st->codecpar->color_trc == AVCOL_TRC_ARIB_STD_B67 ? "HLG" : "";
         a.width = st->codecpar->width;
         a.height = st->codecpar->height;
         const AVRational sar = st->sample_aspect_ratio;
@@ -256,8 +258,12 @@ struct VideoReader::Impl {
     // Cache des zuletzt skalierten Bilds.
     TimeUs cachePts = -1;
     int cacheW = 0, cacheH = 0;
-    int swsKey[5] = {0, 0, -1, 0, 0};   // Quelle w/h/Format, Ziel w/h
+    int swsKey[6] = {0, 0, -1, 0, 0, 0};   // Quelle w/h/Format, Ziel w/h/Format
     std::vector<std::uint8_t> cache;
+    std::vector<std::uint16_t> wide;    // 16-Bit-Zwischenbild für HDR-Umrechnung
+    ColorTarget target = ColorTarget::Sdr;
+    ColorTarget cacheTarget = ColorTarget::Sdr;
+    std::string transfer;               // "PQ", "HLG" oder leer
 
     ~Impl() { close(); }
 
@@ -418,6 +424,7 @@ bool VideoReader::open(const std::string& path, std::string* error) {
     const AVPixFmtDescriptor* desc =
         av_pix_fmt_desc_get(static_cast<AVPixelFormat>(st->codecpar->format));
     d->alpha = desc && (desc->flags & AV_PIX_FMT_FLAG_ALPHA);
+    d->transfer = st->codecpar->color_trc == AVCOL_TRC_SMPTE2084 ? "PQ" : st->codecpar->color_trc == AVCOL_TRC_ARIB_STD_B67 ? "HLG" : "";
     d->eof = false;
     d->cachePts = -1;
     return true;
@@ -426,22 +433,29 @@ bool VideoReader::open(const std::string& path, std::string* error) {
 bool VideoReader::isOpen() const { return d->fmt != nullptr; }
 bool VideoReader::hasAlpha() const { return d->alpha; }
 bool VideoReader::hardwareAccelerated() const { return d->hwFormat != AV_PIX_FMT_NONE; }
+void VideoReader::setColorTarget(ColorTarget target) { d->target = target; }
+std::string VideoReader::hdrTransfer() const { return d->transfer; }
 
 bool VideoReader::frameAt(TimeUs t, int w, int h, std::vector<std::uint8_t>& rgba) {
     if (!d->fmt || w <= 0 || h <= 0) return false;
     if (!d->advanceTo(t)) return false;
 
     const std::size_t bytes = static_cast<std::size_t>(w) * h * 4;
-    if (d->cachePts == d->framePts && d->cacheW == w && d->cacheH == h &&
+    if (d->cachePts == d->framePts && d->cacheW == w && d->cacheH == h && d->cacheTarget == d->target &&
         d->cache.size() == bytes) {
         rgba = d->cache;
         return true;
     }
 
     const AVFrame* f = d->frame;
+    // HDR-Quelle oder HLG-Ziel: erst 16 Bit, dann umrechnen
+    const color::Transfer tf = f->color_trc == AVCOL_TRC_SMPTE2084 ? color::Transfer::Pq
+                               : f->color_trc == AVCOL_TRC_ARIB_STD_B67 ? color::Transfer::Hlg : color::Transfer::Sdr;
+    const bool wide = tf != color::Transfer::Sdr || d->target == ColorTarget::Hlg;
+    const AVPixelFormat dstFormat = wide ? AV_PIX_FMT_RGBA64LE : AV_PIX_FMT_RGBA;
     // Skalierer mit mehreren Threads (FFmpeg ≥ 5); bei 4K-Quellen spürbar schneller.
-    const int key[5] = {f->width, f->height, f->format, w, h};
-    if (!d->sws || !std::equal(key, key + 5, d->swsKey)) {
+    const int key[6] = {f->width, f->height, f->format, w, h, static_cast<int>(dstFormat)};
+    if (!d->sws || !std::equal(key, key + 6, d->swsKey)) {
         sws_freeContext(d->sws);
         d->sws = nullptr;
 #if LIBSWSCALE_VERSION_MAJOR >= 6
@@ -451,7 +465,7 @@ bool VideoReader::frameAt(TimeUs t, int w, int h, std::vector<std::uint8_t>& rgb
             av_opt_set_int(c, "src_format", f->format, 0);
             av_opt_set_int(c, "dstw", w, 0);
             av_opt_set_int(c, "dsth", h, 0);
-            av_opt_set_int(c, "dst_format", AV_PIX_FMT_RGBA, 0);
+            av_opt_set_int(c, "dst_format", dstFormat, 0);
             av_opt_set_int(c, "sws_flags", SWS_BILINEAR, 0);
             av_opt_set_int(c, "threads", std::clamp(static_cast<int>(std::thread::hardware_concurrency()), 1, 16), 0);
             if (sws_init_context(c, nullptr, nullptr) >= 0)
@@ -462,9 +476,9 @@ bool VideoReader::frameAt(TimeUs t, int w, int h, std::vector<std::uint8_t>& rgb
 #endif
         if (!d->sws)
             d->sws = sws_getContext(f->width, f->height, static_cast<AVPixelFormat>(f->format), w, h,
-                                    AV_PIX_FMT_RGBA, SWS_BILINEAR, nullptr, nullptr, nullptr);
+                                    dstFormat, SWS_BILINEAR, nullptr, nullptr, nullptr);
         if (!d->sws) return false;
-        std::copy(key, key + 5, d->swsKey);
+        std::copy(key, key + 6, d->swsKey);
     }
     // Farbmatrix und Pegelbereich der Quelle beachten. Ohne Angabe gilt wie
     // üblich BT.709 ab 720 Zeilen, sonst BT.601.
@@ -481,20 +495,25 @@ bool VideoReader::frameAt(TimeUs t, int w, int h, std::vector<std::uint8_t>& rgb
                              f->color_range == AVCOL_RANGE_JPEG ? 1 : 0,
                              sws_getCoefficients(SWS_CS_DEFAULT), 1, 0, 1 << 16, 1 << 16);
     d->cache.resize(bytes);
-    std::uint8_t* dst[4] = {d->cache.data(), nullptr, nullptr, nullptr};
-    int dstStride[4] = {w * 4, 0, 0, 0};
+    // Ziel des Skalierers: direkt das 8-Bit-Bild oder das 16-Bit-Zwischenbild
+    if (wide) d->wide.resize(static_cast<std::size_t>(w) * h * 4);
+    std::uint8_t* target = wide ? reinterpret_cast<std::uint8_t*>(d->wide.data()) : d->cache.data();
+    const int lineBytes = w * (wide ? 8 : 4);
+    const std::size_t targetBytes = static_cast<std::size_t>(lineBytes) * h;
+    std::uint8_t* dst[4] = {target, nullptr, nullptr, nullptr};
+    int dstStride[4] = {lineBytes, 0, 0, 0};
 #if LIBSWSCALE_VERSION_MAJOR >= 6
     // sws_scale_frame nutzt die Threads; das Ziel zeigt direkt in unseren Puffer.
     AVFrame* out = av_frame_alloc();
     bool scaled = false;
     if (out) {
-        out->format = AV_PIX_FMT_RGBA;
+        out->format = dstFormat;
         out->width = w;
         out->height = h;
-        out->buf[0] = av_buffer_create(d->cache.data(), static_cast<int>(bytes), [](void*, std::uint8_t*) {}, nullptr, 0);
+        out->buf[0] = av_buffer_create(target, static_cast<int>(targetBytes), [](void*, std::uint8_t*) {}, nullptr, 0);
         if (out->buf[0]) {
-            out->data[0] = d->cache.data();
-            out->linesize[0] = w * 4;
+            out->data[0] = target;
+            out->linesize[0] = lineBytes;
             scaled = sws_scale_frame(d->sws, out, f) >= 0;
         }
         av_frame_free(&out);
@@ -503,6 +522,10 @@ bool VideoReader::frameAt(TimeUs t, int w, int h, std::vector<std::uint8_t>& rgb
 #else
     sws_scale(d->sws, f->data, f->linesize, 0, f->height, dst, dstStride);
 #endif
+    if (wide)
+        color::convert16(d->wide.data(), d->cache.data(), static_cast<std::size_t>(w) * h, tf,
+                         f->color_primaries == AVCOL_PRI_BT2020, d->target == ColorTarget::Hlg);
+    d->cacheTarget = d->target;
     d->cachePts = d->framePts;
     d->cacheW = w;
     d->cacheH = h;

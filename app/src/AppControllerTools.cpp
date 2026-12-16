@@ -252,6 +252,7 @@ bool AppController::exportStill(const QUrl& url) {
     std::vector<std::uint8_t> pixels;
     const int w = m_project.width, h = m_project.height;
     compositor.render(m_position, w, h, pixels);
+    if (m_project.hdr) hlgToSdr(pixels.data(), static_cast<std::size_t>(w) * h);
     QImage image(pixels.data(), w, h, w * 4, QImage::Format_RGBA8888);
     const bool ok = image.convertToFormat(QImage::Format_RGB888).save(path);
     setStatus(ok ? tr("Standbild gespeichert (%1×%2)").arg(w).arg(h) : tr("Standbild konnte nicht gespeichert werden"));

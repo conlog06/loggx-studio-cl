@@ -138,10 +138,12 @@ void testJsonRoundTrip() {
     clip->mask.shape = MaskShape::Ellipse;
     clip->mask.feather = 0.1;
     clip->mask.invert = true;
+    p.hdr = true;
 
     Project q;
     std::string error;
     CHECK(Project::fromJson(p.toJson(), {}, q, &error));
+    CHECK(q.hdr);
     CHECK(q.name == p.name);
     CHECK(q.width == 1280 && q.height == 720 && q.fpsNum == 30000 && q.fpsDen == 1001);
     CHECK(q.assets.size() == 1 && q.tracks.size() == p.tracks.size());

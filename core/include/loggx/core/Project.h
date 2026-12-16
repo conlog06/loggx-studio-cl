@@ -44,6 +44,7 @@ struct MediaAsset {
     bool hasAudio = false;
     bool isStill = false;
     std::string videoCodec;   // z. B. "h264", "av1" (nur zur Laufzeit, für Meldungen)
+    std::string hdr;          // "PQ" oder "HLG" bei HDR-Material, sonst leer (zur Laufzeit)
     // Ergebnis der Musik-Analyse (0 / -1 = noch nicht analysiert)
     double bpm = 0.0;
     TimeUs firstBeat = 0;
@@ -243,6 +244,9 @@ struct Project {
     int beatsPerBar = 4;
     double masterGain = 1.0;
     ProjectMode mode = ProjectMode::Video;
+    // Arbeitsfarbraum: false = SDR (BT.709), true = HDR (HLG, BT.2020) –
+    // HDR-Material bleibt dann erhalten, SDR wird auf 75 % HLG gelegt (BT.2408)
+    bool hdr = false;
     TimeUs beatOffset = 0;       // Lage des ersten Schlags (Beat-Raster)
     std::vector<MediaAsset> assets;
     std::vector<Track> tracks;   // Reihenfolge = Anzeige von oben nach unten

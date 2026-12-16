@@ -195,6 +195,7 @@ Rectangle {
                     CheckBox {
                         id: hdrBox
                         enabled: codecBox.currentIndex >= 1
+                        checked: app.projectHdr
                         text: qsTr("HDR (HLG, BT.2020, 10 Bit) – für HDR-Fernseher, YouTube, iPhone")
                         ToolTip.text: enabled ? qsTr("SDR-Weiß wird nach BT.2408 auf 75 % HLG gelegt – auf normalen Bildschirmen sieht es weiter richtig aus")
                                               : qsTr("HDR braucht H.265, ProRes oder AV1")

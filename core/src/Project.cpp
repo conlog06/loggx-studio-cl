@@ -879,6 +879,7 @@ std::string Project::toJson(const std::string& baseDir) const {
     j["version"] = kFormatVersion;
     j["name"] = name;
     j["video"] = {{"width", width}, {"height", height}, {"fpsNum", fpsNum}, {"fpsDen", fpsDen}};
+    if (hdr) j["video"]["hdr"] = "hlg";
     j["audio"] = {{"sampleRate", sampleRate}, {"masterGain", masterGain}};
     j["music"] = {{"bpm", bpm}, {"beatsPerBar", beatsPerBar}, {"beatOffset", beatOffset}};
     j["mode"] = mode == ProjectMode::Music ? "music" : "video";
@@ -956,6 +957,7 @@ bool Project::fromJson(const std::string& text, const std::string& baseDir, Proj
             p.height = v.value("height", p.height);
             p.fpsNum = v.value("fpsNum", p.fpsNum);
             p.fpsDen = v.value("fpsDen", p.fpsDen);
+            p.hdr = v.value("hdr", std::string()) == "hlg";
         }
         if (j.contains("audio")) {
             p.sampleRate = j["audio"].value("sampleRate", p.sampleRate);
