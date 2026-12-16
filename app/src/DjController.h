@@ -260,6 +260,11 @@ public:
     double recordSeconds() const;
     Q_INVOKABLE bool startRecording();
     Q_INVOKABLE QString stopRecording();   // Pfad der WAV-Datei
+    // Tracklist des letzten/laufenden Mitschnitts: {start, title, artist, path}
+    Q_INVOKABLE QVariantList recordTracklist() const;
+    // Playlists als M3U/M3U8: Import legt eine Playlist an (Dateien kommen in die Sammlung)
+    Q_INVOKABLE int importPlaylistFile(const QUrl& url);
+    Q_INVOKABLE bool exportPlaylist(int index, const QUrl& url);   // index −2 = Verlauf
 
     QString status() const { return m_status; }
     bool working() const { return m_working; }
@@ -349,6 +354,7 @@ private:
     struct Entry {
         QString path, title, artist, album, genre, comment, source;
         double bpm = 0, firstBeat = 0, duration = 0;
+        std::vector<double> beats;   // wechselndes Tempo: Schlagzeiten (s), sonst leer
         int key = -1;
         bool minor = false;
         bool analyzed = false;
@@ -405,6 +411,7 @@ private:
     struct PhraseCache {
         const void* track = nullptr;
         double bpm = -1, first = -1;
+        const void* beats = nullptr;
         QVariantList list;
     };
     mutable std::array<PhraseCache, 2> m_phraseCache;
@@ -475,5 +482,7 @@ private:
     std::mutex m_recMutex;
     std::vector<float> m_recBuffer;
     WavWriter* m_writer = nullptr;
+    loggx::DjTracklist m_tracklist;
+    void updateTracklist();
     QString m_recPath;
 };

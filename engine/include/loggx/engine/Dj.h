@@ -4,6 +4,7 @@
 #pragma once
 
 #include <array>
+#include <cmath>
 #include <atomic>
 #include <cstdint>
 #include <functional>
@@ -16,6 +17,29 @@ namespace loggx {
 
 enum class DjStem { Vocals = 0, Drums = 1, Bass = 2, Inst = 3 };
 
+// Beatgrid: festes Tempo (bpm, first) oder – bei wechselndem Tempo – die
+// echten Schlagzeiten. Schlag-Positionen sind gebrochene Indizes (0 = erster Schlag).
+struct DjGrid {
+    double bpm = 0.0;     // festes bzw. mittleres Tempo, 0 = kein Raster
+    double first = 0.0;   // Sekunden (festes Raster)
+    std::shared_ptr<const std::vector<double>> beats;   // wechselndes Tempo, sonst leer
+    bool valid() const { return bpm > 0; }
+    bool variable() const { return beats && beats->size() >= 2; }
+    double position(double seconds) const;     // Schlag-Index an der Stelle
+    double time(double beat) const;            // Stelle eines (gebrochenen) Schlags
+    double beatLength(double seconds) const;   // Länge des Schlags an der Stelle
+    double bpmAt(double seconds) const;
+    // Ganzzahlige Schläge im Bereich (für die Anzeige)
+    template <class F> void forEachBeat(double t0, double t1, F f) const {
+        if (!valid()) return;
+        for (long long k = static_cast<long long>(std::floor(position(t0))); ; ++k) {
+            const double t = time(static_cast<double>(k));
+            if (t > t1) break;
+            if (t >= t0) f(k, t);
+        }
+    }
+};
+
 struct DjTrack {
     std::string path, title, artist;
     int sampleRate = 48000;
@@ -24,6 +48,7 @@ struct DjTrack {
     bool hasStems = false;
     double bpm = 0.0;                          // 0 = unbekannt
     double firstBeat = 0.0;                    // Sekunden
+    std::vector<double> beats;                 // wechselndes Tempo: Schlagzeiten (s), sonst leer
     int key = -1;
     bool minor = false;
     // Wellenform: je Spalte (1/150 s) Pegel gesamt, Tiefen, Mitten, Höhen (0..255)
@@ -49,7 +74,7 @@ struct DjPhrase {
     double start = 0, end = 0;   // Sekunden
     DjPhraseKind kind = DjPhraseKind::Intro;
 };
-std::vector<DjPhrase> analyzeDjPhrases(const DjTrack& track, double bpm, double firstBeat);
+std::vector<DjPhrase> analyzeDjPhrases(const DjTrack& track, const DjGrid& grid);
 
 // Camelot-Schreibweise der Tonart (z. B. „8A“ für a-Moll)
 std::string camelotKey(int tonic, bool minor);
@@ -105,6 +130,9 @@ public:
     void setBeatGrid(int deck, double bpm, double firstBeat);
     double gridBpm(int deck) const;
     double gridFirstBeat(int deck) const;
+    // Wechselndes Tempo: Raster aus Schlagzeiten (leer = festes Raster aus der Spur)
+    void setBeatTimes(int deck, std::vector<double> beats);
+    DjGrid grid(int deck) const;
 
     // Jog-Rad: oben berührt = Scratchen (Position folgt dem Rad),
     // am Rand gedreht = kurz schneller/langsamer (Bend klingt ab)
@@ -218,4 +246,46 @@ namespace loggx {
 // 0 Air Horn, 1 Sirene, 2 Riser, 3 Downlifter, 4 Laser, 5 Sub Drop, 6 Clap, 7 Scratch
 std::vector<float> synthDjSample(int kind, int sampleRate);
 const char* djSampleName(int kind);
+}  // namespace loggx
+
+namespace loggx {
+
+// ---- Playlists (M3U / M3U8)
+struct PlaylistItem {
+    std::string path;          // absolute Datei oder URL
+    std::string title, artist;
+    double duration = -1.0;    // Sekunden, −1 = unbekannt
+};
+// Liest .m3u/.m3u8 (UTF-8 mit/ohne BOM, sonst Latin-1; #EXTINF; relative
+// Pfade zum Ordner der Liste; file://-URLs). HLS-Listen (#EXT-X-…) gelten
+// nicht als Playlist: hls = true, keine Einträge.
+std::vector<PlaylistItem> readM3u(const std::string& file, std::string* error = nullptr, bool* hls = nullptr);
+// Schreibt UTF-8 (#EXTM3U mit #EXTINF). relative = Pfade relativ zum Ordner der Liste, wenn möglich.
+bool writeM3u(const std::string& file, const std::vector<PlaylistItem>& items, bool relative = true, std::string* error = nullptr);
+
+// ---- Tracklist eines Mitschnitts: ein Track zählt, sobald er insgesamt
+// kMinAudible Sekunden hörbar war; Startzeit = erster hörbarer Moment.
+struct DjTracklistEntry {
+    double start = 0;   // Sekunden ab Aufnahmebeginn
+    std::string path, title, artist;
+};
+class DjTracklist {
+public:
+    static constexpr double kMinAudible = 8.0;
+    void reset();
+    // regelmäßig aufrufen (z. B. 25×/s): now = Sekunden ab Aufnahmebeginn
+    void update(double now, int deck, const std::string& path, const std::string& title, const std::string& artist, bool audible);
+    const std::vector<DjTracklistEntry>& entries() const { return m_entries; }
+    std::string text() const;                                              // „01. 00:00  Interpret – Titel“
+    std::string cueSheet(const std::string& audioFile, const std::string& title) const;   // CUE für Player/Mixcloud
+private:
+    struct State {
+        std::string path;
+        double since = -1, audible = 0, last = -1;
+        bool logged = false;
+    };
+    std::array<State, 2> m_state;
+    std::vector<DjTracklistEntry> m_entries;
+};
+
 }  // namespace loggx

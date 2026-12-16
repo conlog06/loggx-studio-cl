@@ -635,6 +635,130 @@ void testBeatsAndLive(const fs::path& dir) {
     }
     const BeatInfo fromFile = detectBeats(wav);
     CHECK(std::abs(fromFile.bpm - bpm) < 1.0);
+    // Fester Loop über länger: kein wechselndes Tempo
+    {
+        std::vector<float> longer;
+        for (int r = 0; r < 4; ++r) longer.insert(longer.end(), mono.begin(), mono.begin() + static_cast<std::ptrdiff_t>(std::lround(beatSec * 21 * kRate)));
+        bool variable = true;
+        const auto beats = trackBeatTimes(longer.data(), longer.size(), kRate, bpm, &variable);
+        std::printf("Fester Loop: %zu Schläge, wechselnd=%d\n", beats.size(), variable ? 1 : 0);
+        CHECK(!variable && beats.size() > 60);
+    }
+    // Wechselndes Tempo: 110 → 130 BPM über 60 s (Bassdrum + Hi-Hat)
+    {
+        const std::size_t len = static_cast<std::size_t>(kRate) * 64;
+        std::vector<float> ramp(len, 0.0f);
+        std::vector<double> truth;
+        double t = 0.5;
+        int i = 0;
+        while (t < 62.0) {
+            truth.push_back(t);
+            const std::size_t at = static_cast<std::size_t>(t * kRate);
+            synth::renderNote(InstrumentType::Drums, i % 2 == 0 ? 36 : 38, 1.0, kRate / 8, 0, ramp.data() + at, std::min<std::size_t>(kRate / 2, len - at), kRate);
+            const double cur = 110.0 + 20.0 * std::min(1.0, t / 60.0);
+            const double step = 60.0 / cur;
+            const std::size_t off = at + static_cast<std::size_t>(step / 2 * kRate);
+            synth::renderNote(InstrumentType::Drums, 42, 0.6, kRate / 16, 0, ramp.data() + off, std::min<std::size_t>(kRate / 4, len - off), kRate);
+            t += step;
+            ++i;
+        }
+        const BeatInfo avg = detectBeatsFromSamples(ramp.data(), ramp.size(), kRate);
+        bool variable = false;
+        const auto beats = trackBeatTimes(ramp.data(), ramp.size(), kRate, avg.bpm, &variable);
+        // jeder echte Schlag (ab 2 s) hat einen erkannten Schlag in ≤ 20 ms Nähe
+        int hit = 0, total = 0;
+        for (double x : truth) {
+            if (x < 2.0 || x > 60.0) continue;
+            ++total;
+            const auto it = std::lower_bound(beats.begin(), beats.end(), x);
+            double d = 1e9;
+            if (it != beats.end()) d = std::min(d, std::abs(*it - x));
+            if (it != beats.begin()) d = std::min(d, std::abs(*(it - 1) - x));
+            hit += d < 0.02 ? 1 : 0;
+        }
+        std::printf("Tempo-Rampe: Mittel %.1f BPM, wechselnd=%d, %d/%d Schläge getroffen\n", avg.bpm, variable ? 1 : 0, hit, total);
+        CHECK(variable && hit >= total * 95 / 100);
+        // Raster im Mixer: Schlag-Position und Tempo an der Stelle
+        DjGrid g;
+        g.bpm = 120;
+        g.beats = std::make_shared<std::vector<double>>(beats);
+        CHECK(g.variable());
+        const double early = g.bpmAt(5.0), late = g.bpmAt(55.0);
+        std::printf("Raster: %.1f BPM bei 5 s, %.1f BPM bei 55 s\n", early, late);
+        CHECK(std::abs(early - 111.7) < 2.0 && std::abs(late - 128.3) < 2.0);
+        CHECK(std::abs(g.time(g.position(33.3)) - 33.3) < 1e-9);
+        CHECK(std::abs(g.position(g.time(17.0)) - 17.0) < 1e-9);
+        // Mixer: Deck B (festes Tempo) folgt per Sync dem wechselnden Deck A
+        auto ta = std::make_shared<DjTrack>();
+        ta->sampleRate = kRate;
+        ta->mix.resize(ramp.size() * 2);
+        for (std::size_t k = 0; k < ramp.size(); ++k) ta->mix[k * 2] = ta->mix[k * 2 + 1] = ramp[k];
+        ta->bpm = avg.bpm;
+        ta->beats = beats;
+        auto tb = std::make_shared<DjTrack>(*ta);
+        tb->beats.clear();
+        tb->bpm = 120.0;
+        tb->firstBeat = 0.0;
+        DjMixer mx(kRate);
+        mx.load(0, ta);
+        mx.load(1, tb);
+        mx.seek(0, 40.0);
+        mx.play(0);
+        mx.play(1);
+        mx.setSyncLock(1, true);
+        std::vector<float> out(1024 * 2);
+        for (int k = 0; k < kRate * 2 / 1024; ++k) mx.render(out.data(), 1024);
+        const double a1 = mx.currentBpm(0), b1 = mx.currentBpm(1);
+        for (int k = 0; k < kRate * 15 / 1024; ++k) mx.render(out.data(), 1024);
+        const double a2 = mx.currentBpm(0), b2 = mx.currentBpm(1);
+        std::printf("Sync bei wechselndem Tempo: A %.1f→%.1f, B %.1f→%.1f BPM, Phase %.3f\n", a1, a2, b1, b2, mx.phaseOffset(1));
+        CHECK(a2 > a1 + 3.0 && std::abs(b1 - a1) < 0.3 && std::abs(b2 - a2) < 0.3);
+        CHECK(std::abs(mx.phaseOffset(1)) < 0.05);
+        // Loop über 4 Schläge = 4 echte Schläge
+        mx.setLoop(0, 4.0);
+        CHECK(mx.looping(0));
+    }
+    // Tracklist eines Mitschnitts: A spielt, B kommt dazu, kurzes Vorhören zählt nicht
+    {
+        DjTracklist tl;
+        for (int f = 0; f <= 25 * 120; ++f) {
+            const double t = f / 25.0;
+            tl.update(t, 0, "/m/a.mp3", "Alpha", "DJ Eins", t < 70);
+            tl.update(t, 1, t < 30 ? "/m/x.mp3" : "/m/b.mp3", t < 30 ? "Kurz" : "Beta \"B\"", "", (t > 10 && t < 13) || t > 60);
+        }
+        const auto& e = tl.entries();
+        CHECK(e.size() == 2 && e[0].title == "Alpha" && std::abs(e[1].start - 60.04) < 0.1);
+        const std::string txt = tl.text(), cue = tl.cueSheet("/x/Mix 1.wav", "Mix 1");
+        std::printf("%s", txt.c_str());
+        CHECK(txt.find("02. 01:00  Beta") != std::string::npos);
+        CHECK(cue.find("FILE \"Mix 1.wav\" WAVE") != std::string::npos && cue.find("INDEX 01 01:00:03") != std::string::npos);
+        CHECK(cue.find("Beta 'B'") != std::string::npos);
+    }
+    // M3U/M3U8: schreiben (relativ), lesen, Latin-1, file://-URLs, HLS erkennen
+    {
+        const fs::path pl = dir / "Listen";
+        fs::create_directories(pl / "Musik");
+        const std::string a = (pl / "Musik" / "Grüße.mp3").string(), m = (pl / "set.m3u8").string();
+        CHECK(writeM3u(m, {{a, "Grüße", "Künstler", 201.4}, {"https://radio.example/stream", "Radio", "", -1}}));
+        std::ifstream in(m);
+        std::string all((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        CHECK(all.find("#EXTINF:201,Künstler - Grüße\nMusik/Grüße.mp3") != std::string::npos);
+        auto back = readM3u(m);
+        CHECK(back.size() == 2 && back[0].path == a && back[0].artist == "Künstler" && back[0].title == "Grüße" && std::abs(back[0].duration - 201) < 0.1);
+        CHECK(back[1].path == "https://radio.example/stream");
+        {
+            std::ofstream o(pl / "alt.m3u", std::ios::binary);
+            o << "#EXTM3U\r\n#EXTINF:10,Gr\xFC\xDF" "e\r\nMusik\\Gr\xFC\xDF" "e.mp3\r\nfile:///tmp/a%20b.mp3\r\n";
+        }
+        back = readM3u((pl / "alt.m3u").string());
+        CHECK(back.size() == 2 && back[0].title == "Grüße" && back[0].path == a && back[1].path == "/tmp/a b.mp3");
+        {
+            std::ofstream o(pl / "hls.m3u8");
+            o << "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\nseg0.ts\n";
+        }
+        bool hls = false;
+        CHECK(readM3u((pl / "hls.m3u8").string(), nullptr, &hls).empty() && hls);
+    }
     // Stille: kein Tempo
     std::vector<float> silence(kRate * 4, 0.0f);
     CHECK(detectBeatsFromSamples(silence.data(), silence.size(), kRate).bpm == 0.0 ||

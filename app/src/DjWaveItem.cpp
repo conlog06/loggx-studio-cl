@@ -58,6 +58,7 @@ std::uint64_t DjWaveItem::signature() const {
     mix(m_controller->loopBeats(m_deck));
     mix(m_controller->mixer().gridBpm(m_deck));
     mix(m_controller->mixer().gridFirstBeat(m_deck));
+    mix(static_cast<double>(reinterpret_cast<std::uintptr_t>(m_controller->mixer().grid(m_deck).beats.get())));
     mix(m_zoom);
     mix(m_controller->waveStyle());
     mix(width());
@@ -125,19 +126,18 @@ void DjWaveItem::renderWave(QImage& img, double t0, double t1, double darkUntil)
 
 // Raster direkt in den Streifen: Schläge fein, Takte rot, 16-Takt-Phrasen kräftiger
 void DjWaveItem::renderGrid(QImage& img, double t0, double t1) const {
-    const double gridBpm = m_controller->mixer().gridBpm(m_deck);
-    if (gridBpm <= 0) return;
-    const double gridFirst = m_controller->mixer().gridFirstBeat(m_deck);
-    const double b = 60.0 / gridBpm;
+    const loggx::DjGrid grid = m_controller->mixer().grid(m_deck);
+    if (!grid.valid()) return;
+    const double b = 60.0 / grid.bpm;
     const int W = img.width(), H = img.height();
     const double pxPerBeat = W / (t1 - t0) * b;
     QPainter p(&img);
-    const long long first = static_cast<long long>(std::floor((t0 - gridFirst) / b));
+    const long long first = static_cast<long long>(std::floor(grid.position(std::max(0.0, t0))));
     const double tick = std::max(3.0, H * 0.09);
     for (long long k = first;; ++k) {
-        const double t = gridFirst + static_cast<double>(k) * b;
+        const double t = grid.time(static_cast<double>(k));
         if (t > t1) break;
-        if (t < 0) continue;
+        if (t < 0 || t < t0) continue;
         const double x = (t - t0) / (t1 - t0) * W;
         const long long kk = ((k % 64) + 64) % 64;
         const bool bar = kk % 4 == 0, phrase = kk == 0;
@@ -182,20 +182,18 @@ void DjWaveItem::paint(QPainter* p) {
     }
     auto xOf = [&](double t) { return (t - t0) / (t1 - t0) * w; };
     // Beatgrid des Decks (kann von der Spur abweichen, z. B. nach BPM ×2)
-    const double gridBpm = m_controller->mixer().gridBpm(m_deck);
-    const double gridFirst = m_controller->mixer().gridFirstBeat(m_deck);
-    const double beatLen = gridBpm > 0 ? 60.0 / gridBpm : 0.0;
+    const loggx::DjGrid grid = m_controller->mixer().grid(m_deck);
+    const double gridBpm = grid.bpm, gridFirst = grid.first;
 
     // Loop-Bereich
     QRectF loopRect;
     const double loopBeats = m_controller->loopBeats(m_deck);
     if (loopBeats > 0 && gridBpm > 0) {
         // Start = letzter Schlag vor der Position innerhalb des Loops (Anzeige genähert)
-        const double len = loopBeats * beatLen;
-        const double b = beatLen;
-        double start = gridFirst + std::floor((pos - gridFirst) / b) * b;
-        start = std::max(0.0, start - std::fmod(std::max(0.0, start - gridFirst), len));
-        loopRect = QRectF(xOf(start), 0, xOf(start + len) - xOf(start), h);
+        double sb = std::floor(grid.position(pos));
+        sb -= std::fmod(std::max(0.0, sb), loopBeats);
+        const double start = std::max(0.0, grid.time(sb)), end = grid.time(sb + loopBeats);
+        loopRect = QRectF(xOf(start), 0, xOf(end) - xOf(start), h);
     }
 
     // Wellenform (Übersicht zwischengespeichert, gezoomt direkt gerendert)
@@ -223,6 +221,7 @@ void DjWaveItem::paint(QPainter* p) {
             key ^= bits + 0x9e3779b97f4a7c15ULL + (key << 6) + (key >> 2);
         };
         mixKey(secPerPx); mixKey(pxs.height()); mixKey(gridBpm); mixKey(gridFirst);
+        mixKey(static_cast<double>(reinterpret_cast<std::uintptr_t>(grid.beats.get())));
         mixKey(m_controller->waveStyle()); mixKey(m_bars ? 1 : 0);
         const double off = (t0 - m_stripT0) / secPerPx;   // Startpixel im Streifen
         if (key != m_stripKey || m_strip.isNull() || off < pxs.width() * 0.1 || off > pxs.width() * 1.9) {
@@ -278,10 +277,9 @@ void DjWaveItem::paint(QPainter* p) {
         }
         if (cue > pos + 0.05 && (next < 0 || cue < next)) next = cue;
         if (next < 0) {
-            const double beats = (pos - gridFirst) / beatLen;
-            next = gridFirst + (std::floor(beats / 64.0) + 1.0) * 64.0 * beatLen;
+            next = grid.time((std::floor(grid.position(pos) / 64.0) + 1.0) * 64.0);
         }
-        const double barsLeft = (next - pos) / beatLen / 4.0;
+        const double barsLeft = (grid.position(next) - grid.position(pos)) / 4.0;
         const QString txt = QStringLiteral("-%1Bars").arg(barsLeft, 0, 'f', 1);
         QFont f = p->font();
         f.setPixelSize(std::clamp(static_cast<int>(h * 0.2), 10, 15));
@@ -295,7 +293,7 @@ void DjWaveItem::paint(QPainter* p) {
         p->setPen(barsLeft <= 4.0 ? QColor(0xff, 0x40, 0x40) : QColor(0xf0, 0xf0, 0xf0));
         p->drawText(r, Qt::AlignCenter, txt);
         // Schlag im Takt (1–4) als kleine Punkte rechts unten
-        const int beatInBar = static_cast<int>(std::floor((pos - gridFirst) / beatLen + 1e-6)) % 4;
+        const int beatInBar = static_cast<int>(static_cast<long long>(std::floor(grid.position(pos) + 1e-6)) % 4);
         for (int i = 0; i < 4; ++i) {
             p->setBrush(i == ((beatInBar + 4) % 4) ? m_accent : QColor(255, 255, 255, 50));
             p->drawRect(QRectF(w - 50 + i * 11, h - 12, 8, 6));

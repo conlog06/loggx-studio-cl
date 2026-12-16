@@ -116,17 +116,20 @@ std::vector<float> synthDjSample(int kind, int rate) {
     return out;
 }
 
-std::vector<DjPhrase> analyzeDjPhrases(const DjTrack& track, double bpm, double firstBeat) {
+std::vector<DjPhrase> analyzeDjPhrases(const DjTrack& track, const DjGrid& grid) {
     std::vector<DjPhrase> out;
     const double duration = track.duration();
-    if (bpm <= 0 || track.wave.empty() || duration < 20) return out;
-    const double block = 60.0 / bpm * 4 * 8;   // 8 Takte
-    // Erster Block beginnt am ersten Taktanfang (vor dem Raster: Vorlauf)
-    double t0 = firstBeat;
-    while (t0 - block > 0) t0 -= block;
+    if (!grid.valid() || track.wave.empty() || duration < 20) return out;
+    // Blöcke zu 8 Takten (32 Schläge) am Raster – auch bei wechselndem Tempo.
+    // Erster Block am ersten Taktanfang (vor dem Raster: Vorlauf)
+    long long k = static_cast<long long>(std::ceil(grid.position(0.0) / 32.0 - 1e-9));
     std::vector<double> starts;
-    if (t0 > 0.5) starts.push_back(0.0);
-    for (double t = t0; t < duration - 1.0; t += block) starts.push_back(t);
+    if (grid.time(static_cast<double>(k) * 32.0) > 0.5) starts.push_back(0.0);
+    for (;; ++k) {
+        const double t = grid.time(static_cast<double>(k) * 32.0);
+        if (t >= duration - 1.0) break;
+        if (starts.empty() || t > starts.back() + 0.5) starts.push_back(t);
+    }
     const std::size_t n = starts.size();
     std::vector<double> energy(n, 0), bass(n, 0);
     for (std::size_t i = 0; i < n; ++i) {

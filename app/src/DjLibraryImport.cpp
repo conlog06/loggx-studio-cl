@@ -92,6 +92,8 @@ DjController::Entry& DjController::addEntry(const QString& path) {
 
 int DjController::importLibraryXml(const QUrl& url) {
     const QString file = url.isLocalFile() ? url.toLocalFile() : url.toString();
+    if (file.endsWith(QStringLiteral(".m3u"), Qt::CaseInsensitive) || file.endsWith(QStringLiteral(".m3u8"), Qt::CaseInsensitive))
+        return importPlaylistFile(url);
     QFile f(file);
     if (!f.open(QIODevice::ReadOnly)) {
         setStatus(tr("Datei kann nicht gelesen werden: %1").arg(file));

@@ -110,6 +110,16 @@ std::shared_ptr<DjTrack> loadDjTrack(const std::string& path, int sampleRate, st
         const double len = 60.0 / beat.bpm;
         const double first = static_cast<double>(from) / sampleRate + static_cast<double>(beat.firstBeat) / 1e6;
         t->firstBeat = std::fmod(first, len);
+        // Ganze Länge verfolgen: schwankt das Tempo, gilt das Raster aus echten Schlägen
+        const int step = sampleRate > 30000 ? 2 : 1;
+        std::vector<float> whole(frames / static_cast<std::size_t>(step));
+        for (std::size_t i = 0; i < whole.size(); ++i) {
+            const std::size_t f = i * static_cast<std::size_t>(step);
+            whole[i] = 0.25f * (t->mix[f * 2] + t->mix[f * 2 + 1] + t->mix[(f + step - 1) * 2] + t->mix[(f + step - 1) * 2 + 1]);
+        }
+        bool variable = false;
+        auto beats = trackBeatTimes(whole.data(), whole.size(), sampleRate / step, beat.bpm, &variable);
+        if (variable) t->beats = std::move(beats);
     }
     const KeyInfo key = detectKeyFromSamples(mono.data(), mono.size(), sampleRate);
     t->key = key.tonic;
@@ -128,6 +138,56 @@ std::shared_ptr<DjTrack> loadDjTrack(const std::string& path, int sampleRate, st
     return t;
 }
 
+// ------------------------------------------------------------ Beatgrid
+
+namespace {
+void setGridBeats(DjGrid& g, const std::vector<double>& beats) {
+    auto v = std::make_shared<std::vector<double>>(beats);
+    std::sort(v->begin(), v->end());
+    v->erase(std::unique(v->begin(), v->end(), [](double a, double b) { return b - a < 1e-3; }), v->end());
+    if (v->size() < 2) return;
+    g.bpm = 60.0 * static_cast<double>(v->size() - 1) / (v->back() - v->front());
+    g.first = std::fmod(std::max(0.0, v->front()), 60.0 / g.bpm);
+    g.beats = std::move(v);
+}
+}  // namespace
+
+double DjGrid::position(double s) const {
+    if (variable()) {
+        const auto& b = *beats;
+        const std::size_t n = b.size();
+        if (s <= b[0]) return (s - b[0]) / (b[1] - b[0]);
+        if (s >= b[n - 1]) return static_cast<double>(n - 1) + (s - b[n - 1]) / (b[n - 1] - b[n - 2]);
+        const std::size_t i = static_cast<std::size_t>(std::upper_bound(b.begin(), b.end(), s) - b.begin()) - 1;
+        return static_cast<double>(i) + (s - b[i]) / (b[i + 1] - b[i]);
+    }
+    return bpm > 0 ? (s - first) * bpm / 60.0 : 0.0;
+}
+
+double DjGrid::time(double beat) const {
+    if (variable()) {
+        const auto& b = *beats;
+        const std::size_t n = b.size();
+        if (beat <= 0) return b[0] + beat * (b[1] - b[0]);
+        if (beat >= static_cast<double>(n - 1)) return b[n - 1] + (beat - static_cast<double>(n - 1)) * (b[n - 1] - b[n - 2]);
+        const std::size_t i = static_cast<std::size_t>(beat);
+        return b[i] + (beat - static_cast<double>(i)) * (b[i + 1] - b[i]);
+    }
+    return bpm > 0 ? first + beat * 60.0 / bpm : 0.0;
+}
+
+double DjGrid::beatLength(double s) const {
+    if (!valid()) return 0.0;
+    if (!variable()) return 60.0 / bpm;
+    const double k = std::floor(position(s));
+    return time(k + 1.0) - time(k);
+}
+
+double DjGrid::bpmAt(double s) const {
+    const double len = beatLength(s);
+    return len > 0 ? 60.0 / len : 0.0;
+}
+
 // ------------------------------------------------------------ Deck
 
 struct DjMixer::Deck {
@@ -136,8 +196,7 @@ struct DjMixer::Deck {
     double pos = 0.0;           // in Samples der Spur
     double cue = 0.0;           // Sekunden
     double tempo = 0.0;         // Prozent
-    double gridBpm = 0.0;       // Beatgrid (aus der Spur, änderbar)
-    double gridFirst = 0.0;     // Sekunden
+    DjGrid grid;                // Beatgrid (aus der Spur, änderbar)
     bool pfl = false;           // Vorhören (Kopfhörer)
     double bend = 0.0;          // Jog-Rad am Rand: kurz schneller/langsamer
     bool scratch = false;       // Jog-Rad oben berührt
@@ -171,9 +230,11 @@ struct DjMixer::Deck {
     Deck() { hot.fill(-1.0); }
     double rate() const { return (1.0 + tempo / 100.0) * brake * (1.0 + bend) * (1.0 + phaseCorr); }
     double baseRate() const { return (1.0 + tempo / 100.0) * brake * (1.0 + bend); }
-    double beatLen() const { return gridBpm > 0 ? 60.0 / gridBpm : 0.0; }
     double seconds() const { return track ? pos / track->sampleRate : 0.0; }
-    double bpm() const { return track && gridBpm > 0 ? gridBpm * (1.0 + tempo / 100.0) : 0.0; }
+    double beatLen() const { return grid.beatLength(seconds()); }               // an der Stelle
+    double gridBpmHere() const { return grid.bpmAt(seconds()); }
+    double beatPos() const { return grid.position(seconds()); }
+    double bpm() const { return track && grid.valid() ? gridBpmHere() * (1.0 + tempo / 100.0) : 0.0; }
 
     // Ein Sample der Spur (mit Stems) an ganzzahliger Stelle, Loop beachtet
     std::size_t wrap(double i) const {
@@ -274,11 +335,13 @@ void DjMixer::load(int deck, std::shared_ptr<const DjTrack> track) {
     d.pfl = keep.pfl;
     d.track = std::move(track);
     if (d.track) {
-        d.gridBpm = d.track->bpm;
-        d.gridFirst = d.track->firstBeat;
+        d.grid = {};
+        d.grid.bpm = d.track->bpm;
+        d.grid.first = d.track->firstBeat;
+        if (d.track->beats.size() >= 2) setGridBeats(d.grid, d.track->beats);
     }
     // Cue auf den ersten Schlag
-    if (d.track && d.gridBpm > 0) d.cue = d.gridFirst;
+    if (d.track && d.grid.valid()) d.cue = std::max(0.0, d.grid.time(std::ceil(d.grid.position(0.0) - 1e-6)));
     if (d.track) d.pos = d.cue * d.track->sampleRate;
 }
 
@@ -378,25 +441,28 @@ bool DjMixer::keyLock(int deck) const {
 }
 
 void DjMixer::applySync(Deck& d, const Deck& other) {
-    if (!d.track || !other.track || d.gridBpm <= 0 || other.gridBpm <= 0) return;
-    // Halbes/doppeltes Tempo erkennen (z. B. 87 ↔ 174 BPM)
+    if (!d.track || !other.track || !d.grid.valid() || !other.grid.valid()) return;
+    // Halbes/doppeltes Tempo erkennen (z. B. 87 ↔ 174 BPM); bei wechselndem
+    // Tempo zählt das Tempo an der aktuellen Stelle
+    const double own = d.gridBpmHere();
+    if (own <= 0) return;
     double target = other.bpm();
-    while (target / d.gridBpm > 1.5) target /= 2;
-    while (target / d.gridBpm < 0.67) target *= 2;
-    d.tempo = std::clamp((target / d.gridBpm - 1.0) * 100.0, -50.0, 50.0);
+    while (target / own > 1.5) target /= 2;
+    while (target / own < 0.67) target *= 2;
+    d.tempo = std::clamp((target / own - 1.0) * 100.0, -50.0, 50.0);
 }
 
 void DjMixer::sync(int deck) {
     LOCK;
     Deck& d = DECK(deck);
     const Deck& other = DECK(deck + 1);
-    if (!d.track || !other.track || d.gridBpm <= 0 || other.gridBpm <= 0) return;
+    if (!d.track || !other.track || !d.grid.valid() || !other.grid.valid()) return;
     applySync(d, other);
     // Phase: gleiche Stelle im Schlag wie das andere Deck
-    const double lo = other.beatLen(), ls = d.beatLen();
+    const double ls = d.beatLen();
     auto frac = [](double x) { return x - std::floor(x); };
-    const double po = frac((other.seconds() - other.gridFirst) / lo);
-    const double ps = frac((d.seconds() - d.gridFirst) / ls);
+    const double po = frac(other.beatPos());
+    const double ps = frac(d.beatPos());
     double diff = po - ps;
     if (diff > 0.5) diff -= 1.0;
     if (diff < -0.5) diff += 1.0;
@@ -430,9 +496,8 @@ bool DjMixer::quantize() const {
 }
 
 double DjMixer::snapToBeat(const Deck& d, double s) const {
-    if (!d.track || d.gridBpm <= 0) return s;
-    const double len = d.beatLen();
-    return std::max(0.0, d.gridFirst + std::round((s - d.gridFirst) / len) * len);
+    if (!d.track || !d.grid.valid()) return s;
+    return std::max(0.0, d.grid.time(std::round(d.grid.position(s))));
 }
 
 void DjMixer::setHotCue(int deck, int index) {
@@ -476,8 +541,7 @@ double DjMixer::hotCue(int deck, int index) const {
 void DjMixer::setLoop(int deck, double beats) {
     LOCK;
     Deck& d = DECK(deck);
-    if (!d.track || d.gridBpm <= 0 || beats <= 0) return;
-    const double len = d.beatLen() * beats;
+    if (!d.track || !d.grid.valid() || beats <= 0) return;
     double start = d.seconds();
     // Gleiche Länge erneut: Loop aus; sonst neue Länge ab gleichem Start
     if (d.loop) {
@@ -487,9 +551,10 @@ void DjMixer::setLoop(int deck, double beats) {
         }
         start = d.loopStart / d.track->sampleRate;
     } else if (m_quantize) {
-        const double b = d.beatLen();
-        start = std::max(0.0, d.gridFirst + std::floor((start - d.gridFirst) / b + 1e-6) * b);
+        start = std::max(0.0, d.grid.time(std::floor(d.grid.position(start) + 1e-6)));
     }
+    const double len = d.grid.time(d.grid.position(start) + beats) - start;
+    if (len <= 0) return;
     d.loopStart = start * d.track->sampleRate;
     d.loopEnd = (start + len) * d.track->sampleRate;
     d.loopBeats = beats;
@@ -515,8 +580,9 @@ double DjMixer::loopBeats(int deck) const {
 void DjMixer::beatJump(int deck, double beats) {
     LOCK;
     Deck& d = DECK(deck);
-    if (!d.track || d.gridBpm <= 0) return;
-    const double shift = beats * d.beatLen() * d.track->sampleRate;
+    if (!d.track || !d.grid.valid()) return;
+    const double now = d.seconds();
+    const double shift = (d.grid.time(d.grid.position(now) + beats) - now) * d.track->sampleRate;
     d.pos = std::clamp(d.pos + shift, 0.0, static_cast<double>(d.track->frames()));
     if (d.loop) {
         d.loopStart += shift;
@@ -599,9 +665,9 @@ double DjMixer::phaseOffset(int deck) const {
     LOCK;
     const Deck& d = DECK(deck);
     const Deck& m = DECK(1 - deck);
-    if (!d.track || !m.track || d.gridBpm <= 0 || m.gridBpm <= 0) return std::nan("");
+    if (!d.track || !m.track || !d.grid.valid() || !m.grid.valid()) return std::nan("");
     auto frac = [](double v) { return v - std::floor(v); };
-    double diff = frac((d.seconds() - d.gridFirst) / d.beatLen()) - frac((m.seconds() - m.gridFirst) / m.beatLen());
+    double diff = frac(d.beatPos()) - frac(m.beatPos());
     if (diff > 0.5) diff -= 1.0;
     if (diff < -0.5) diff += 1.0;
     return diff;
@@ -625,10 +691,9 @@ bool DjMixer::startTransition(int toDeck, double beats, int style, bool quantize
     tr.fromFilt = from.filt;
     tr.fxWasOn = m_fx->on;
     // Auf den nächsten Takt des laufenden Decks warten
-    if (quantize && from.playing && from.track && from.gridBpm > 0) {
-        const double bar = from.beatLen() * 4.0;
-        const double ph = (from.seconds() - from.gridFirst) / bar;
-        double wait = (std::ceil(ph) - ph) * bar / std::max(0.1, from.rate());
+    if (quantize && from.playing && from.track && from.grid.valid()) {
+        const double ph = from.beatPos() / 4.0;
+        double wait = (from.grid.time(std::ceil(ph) * 4.0) - from.seconds()) / std::max(0.1, from.rate());
         if (wait < 0.03) wait = 0.0;
         tr.waitFrames = wait * m_rate;
     }
@@ -669,11 +734,11 @@ void DjMixer::runTransition(std::size_t frames) {
         tr.waitFrames -= static_cast<double>(frames);
         if (tr.waitFrames > 0) return;
         // Start: Tempo und Schlag angleichen, Sync halten, neues Deck los
-        if (from.playing && from.track && to.track && to.gridBpm > 0 && from.gridBpm > 0) {
+        if (from.playing && from.track && to.track && to.grid.valid() && from.grid.valid()) {
             applySync(to, from);
             to.sync = true;
             auto frac = [](double v) { return v - std::floor(v); };
-            double diff = frac((from.seconds() - from.gridFirst) / from.beatLen()) - frac((to.seconds() - to.gridFirst) / to.beatLen());
+            double diff = frac(from.beatPos()) - frac(to.beatPos());
             if (diff > 0.5) diff -= 1.0;
             if (diff < -0.5) diff += 1.0;
             to.pos = std::max(0.0, to.pos + diff * to.beatLen() * to.track->sampleRate);
@@ -754,7 +819,7 @@ void DjMixer::setFxOn(bool on) {
         // Bremse: Zieldeck über „beats“ Schläge zum Stillstand bringen;
         // Backspin: erst schnell rückwärts, dann auslaufen
         Deck& d = DECK(m_fx->target == 2 ? m_master : m_fx->target);
-        const double seconds = d.track && d.gridBpm > 0 ? m_fx->beats * 60.0 / d.bpm() : m_fx->beats * 0.5;
+        const double seconds = d.track && d.grid.valid() && d.bpm() > 0 ? m_fx->beats * 60.0 / d.bpm() : m_fx->beats * 0.5;
         if (m_fx->type == DjFx::Brake) {
             d.brakeStep = 1.0 / std::max(1.0, seconds * m_rate);
         } else if (d.playing) {
@@ -787,18 +852,31 @@ void DjMixer::setBeatGrid(int deck, double bpm, double firstBeat) {
     LOCK;
     Deck& d = DECK(deck);
     if (!d.track) return;
-    d.gridBpm = std::clamp(bpm, 0.0, 400.0);
-    d.gridFirst = d.gridBpm > 0 ? std::fmod(std::max(0.0, firstBeat), 60.0 / d.gridBpm) : 0.0;
+    d.grid = {};
+    d.grid.bpm = std::clamp(bpm, 0.0, 400.0);
+    d.grid.first = d.grid.bpm > 0 ? std::fmod(std::max(0.0, firstBeat), 60.0 / d.grid.bpm) : 0.0;
+}
+
+void DjMixer::setBeatTimes(int deck, std::vector<double> beats) {
+    LOCK;
+    Deck& d = DECK(deck);
+    if (!d.track || beats.size() < 2) return;
+    setGridBeats(d.grid, beats);
+}
+
+DjGrid DjMixer::grid(int deck) const {
+    LOCK;
+    return DECK(deck).grid;
 }
 
 double DjMixer::gridBpm(int deck) const {
     LOCK;
-    return DECK(deck).gridBpm;
+    return DECK(deck).grid.bpm;
 }
 
 double DjMixer::gridFirstBeat(int deck) const {
     LOCK;
-    return DECK(deck).gridFirst;
+    return DECK(deck).grid.first;
 }
 
 void DjMixer::setPfl(int deck, bool on) {
@@ -916,9 +994,9 @@ void DjMixer::render(float* out, std::size_t frames, float* cue) {
         if (!d.sync || i == m_master) continue;
         applySync(d, m);
         // Phasenregelung: Schläge bleiben auch über lange Übergänge übereinander
-        if (d.playing && m.playing && !d.scratch && d.track && m.track && d.gridBpm > 0 && m.gridBpm > 0 && d.bend == 0.0) {
+        if (d.playing && m.playing && !d.scratch && d.track && m.track && d.grid.valid() && m.grid.valid() && d.bend == 0.0) {
             auto frac = [](double v) { return v - std::floor(v); };
-            double diff = frac((m.seconds() - m.gridFirst) / m.beatLen()) - frac((d.seconds() - d.gridFirst) / d.beatLen());
+            double diff = frac(m.beatPos()) - frac(d.beatPos());
             if (diff > 0.5) diff -= 1.0;
             if (diff < -0.5) diff += 1.0;
             if (std::abs(diff) > 0.002) d.phaseCorr = std::clamp(diff * 0.25, -0.01, 0.01);
@@ -1147,9 +1225,9 @@ void DjMixer::render(float* out, std::size_t frames, float* cue) {
         } else if (fx.type == DjFx::Trans) {
             // Zerhacker im Takt, am Raster des Ziel-Decks ausgerichtet
             double phase = fx.lfo;
-            if (ref.track && ref.gridBpm > 0) {
+            if (ref.track && ref.grid.valid()) {
                 const double t = ref.pos / ref.track->sampleRate;
-                phase = std::fmod((t - ref.gridFirst) / (60.0 / ref.gridBpm) / std::max(0.0625, fx.beats) + 1000.0, 1.0);
+                phase = std::fmod(ref.grid.position(t) / std::max(0.0625, fx.beats) + 1000.0, 1.0);
             }
             for (std::size_t k = 0; k < frames; ++k) {
                 phase = std::fmod(phase + lfoStep, 1.0);

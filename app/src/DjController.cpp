@@ -172,6 +172,7 @@ DjController::DjController(AppController* app, QObject* parent) : QObject(parent
     connect(&m_timer, &QTimer::timeout, this, [this] {
         emit tick();
         if (++m_frame % 4 == 0) emit decksChanged();
+        if (m_writer) updateTracklist();
         // Sampler: abgelaufene Klänge melden
         bool samplerDirty = false;
         for (int i = 0; i < 8; ++i)
@@ -219,7 +220,7 @@ QString niceName(QString name) {
     return name.simplified();
 }
 constexpr double kGainTarget = -13.0;   // RMS-Ziel in dBFS für Auto-Gain
-constexpr int kAnalysisVersion = 3;   // 0.7: neue Tempo-Erkennung (3: ganzzahlig einrasten)
+constexpr int kAnalysisVersion = 4;   // 0.7: neue Tempo-Erkennung (3: ganzzahlig einrasten, 4: wechselndes Tempo)
 }
 
 void DjController::loadLibrary() {
@@ -238,6 +239,7 @@ void DjController::loadLibrary() {
         e.source = m.value(QStringLiteral("source")).toString();
         e.bpm = m.value(QStringLiteral("bpm")).toDouble();
         e.firstBeat = m.value(QStringLiteral("firstBeat")).toDouble();
+        for (const QVariant& b : m.value(QStringLiteral("beats")).toList()) e.beats.push_back(b.toDouble());
         e.duration = m.value(QStringLiteral("duration")).toDouble();
         e.key = m.value(QStringLiteral("key"), -1).toInt();
         e.minor = m.value(QStringLiteral("minor")).toBool();
@@ -275,6 +277,12 @@ void DjController::saveLibrary() const {
         if (!e.source.isEmpty()) m[QStringLiteral("source")] = e.source;
         m[QStringLiteral("bpm")] = e.bpm;
         m[QStringLiteral("firstBeat")] = e.firstBeat;
+        if (!e.beats.empty()) {
+            QVariantList beats;
+            beats.reserve(static_cast<qsizetype>(e.beats.size()));
+            for (double b : e.beats) beats << std::round(b * 10000.0) / 10000.0;
+            m[QStringLiteral("beats")] = beats;
+        }
         m[QStringLiteral("duration")] = e.duration;
         m[QStringLiteral("key")] = e.key;
         m[QStringLiteral("minor")] = e.minor;
@@ -389,6 +397,7 @@ QVariantList DjController::library() const {
         m[QStringLiteral("genre")] = e->genre;
         m[QStringLiteral("comment")] = e->comment;
         m[QStringLiteral("bpm")] = e->bpm;
+        m[QStringLiteral("tempoVariable")] = !e->beats.empty();
         m[QStringLiteral("key")] = qstr(camelotKey(e->key, e->minor));
         m[QStringLiteral("keyName")] = e->key >= 0 ? qstr(keyName(e->key, e->minor)) : QString();
         m[QStringLiteral("duration")] = e->duration;
@@ -453,6 +462,10 @@ void DjController::importFiles(const QList<QUrl>& urls) {
             continue;
         }
         const QString ext = info.suffix().toLower();
+        if (ext == QLatin1String("m3u") || ext == QLatin1String("m3u8")) {   // Playlist mitgezogen
+            importPlaylistFile(QUrl::fromLocalFile(info.absoluteFilePath()));
+            continue;
+        }
         static const QStringList audio = {QStringLiteral("mp3"), QStringLiteral("wav"), QStringLiteral("flac"), QStringLiteral("aiff"),
                                           QStringLiteral("aif"), QStringLiteral("m4a"), QStringLiteral("aac"), QStringLiteral("ogg"),
                                           QStringLiteral("opus"), QStringLiteral("mp4"), QStringLiteral("mov"), QStringLiteral("mkv")};
@@ -492,6 +505,7 @@ void DjController::analyzeNext() {
     struct Result {
         MediaTags tags;
         BeatInfo beat;
+        std::vector<double> beats;   // nur bei wechselndem Tempo
         KeyInfo key;
         double duration = 0;
         double loudness = 0;   // RMS in dBFS
@@ -520,6 +534,11 @@ void DjController::analyzeNext() {
         result->beat = detectBeatsFromSamples(mono.data() + from, span, kRate, lo, hi);
         result->beat.firstBeat += static_cast<TimeUs>(static_cast<double>(from) / kRate * 1e6);
         result->key = detectKeyFromSamples(mono.data() + from, span, kRate);
+        if (result->beat.bpm > 0) {
+            bool variable = false;
+            auto beats = trackBeatTimes(mono.data(), mono.size(), kRate, result->beat.bpm, &variable);
+            if (variable) result->beats = std::move(beats);
+        }
         double sum = 0;
         for (std::size_t i = from; i < from + span; ++i) sum += static_cast<double>(mono[i]) * mono[i];
         result->loudness = span > 0 ? 10.0 * std::log10(std::max(1e-12, sum / static_cast<double>(span))) : 0.0;
@@ -542,6 +561,8 @@ void DjController::analyzeNext() {
                 if (!e->gridEdited) {
                     e->bpm = result->beat.bpm;
                     if (e->bpm > 0) e->firstBeat = std::fmod(static_cast<double>(result->beat.firstBeat) / 1e6, 60.0 / e->bpm);
+                    e->beats = result->beats;
+                    if (e->beats.size() >= 2) e->bpm = std::round(60.0 * static_cast<double>(e->beats.size() - 1) / (e->beats.back() - e->beats.front()) * 100.0) / 100.0;
                     applyGrid(path);
                 }
                 if (e->key < 0 || e->source.isEmpty()) {
@@ -805,6 +826,9 @@ void DjController::loadTrack(int deck, const QString& path) {
         if (e->analyzed && e->bpm > 0) {
             (*track)->bpm = e->bpm;
             (*track)->firstBeat = e->firstBeat;
+            // Wechselndes Tempo: Bibliothek gewinnt; fand nur das Deck es, übernehmen
+            if (e->gridEdited || !e->beats.empty() || (*track)->beats.empty()) (*track)->beats = e->beats;
+            else e->beats = (*track)->beats;
             if (e->key >= 0) {
                 (*track)->key = e->key;
                 (*track)->minor = e->minor;
@@ -814,6 +838,7 @@ void DjController::loadTrack(int deck, const QString& path) {
             e->version = kAnalysisVersion;
             e->bpm = (*track)->bpm;
             e->firstBeat = (*track)->firstBeat;
+            e->beats = (*track)->beats;
             e->key = (*track)->key;
             e->minor = (*track)->minor;
             e->duration = (*track)->duration();
@@ -976,15 +1001,16 @@ QVariantMap DjController::deckInfo(int deck) const {
     // Phrasen (Intro/Up/Chorus/Down/Outro) – nur neu berechnen, wenn sich Track/Raster ändern
     if (t) {
         auto& cache = m_phraseCache[static_cast<std::size_t>(deck & 1)];
-        const double gb = m_mixer.gridBpm(deck), gf = m_mixer.gridFirstBeat(deck);
-        if (cache.track != t.get() || cache.bpm != gb || cache.first != gf) {
+        const DjGrid g = m_mixer.grid(deck);
+        if (cache.track != t.get() || cache.bpm != g.bpm || cache.first != g.first || cache.beats != g.beats.get()) {
             cache.track = t.get();
-            cache.bpm = gb;
-            cache.first = gf;
+            cache.bpm = g.bpm;
+            cache.first = g.first;
+            cache.beats = g.beats.get();
             cache.list.clear();
             static const char* names[] = {"Intro", "Up", "Chorus", "Down", "Outro"};
             int count[5] = {0, 0, 0, 0, 0};
-            for (const DjPhrase& p : analyzeDjPhrases(*t, gb, gf)) {
+            for (const DjPhrase& p : analyzeDjPhrases(*t, g)) {
                 const int k = static_cast<int>(p.kind);
                 const QString name = QString::fromLatin1(names[k]);
                 // wie bei rekordbox nummeriert: INTRO 1, UP 1, UP 2, CHORUS 1 …
@@ -1029,8 +1055,9 @@ QVariantMap DjController::deckInfo(int deck) const {
     m[QStringLiteral("stems")] = QVariantList{m_mixer.stem(deck, DjStem::Vocals), m_mixer.stem(deck, DjStem::Drums),
                                               m_mixer.stem(deck, DjStem::Bass), m_mixer.stem(deck, DjStem::Inst)};
     // Takt-Anzeige: Schlag im Takt (1–4) und Takte bis zum nächsten 32er-Block
-    if (const double gb = m_mixer.gridBpm(deck); gb > 0) {
-        const double beats = (pos - m_mixer.gridFirstBeat(deck)) / (60.0 / gb);
+    if (const DjGrid g = m_mixer.grid(deck); g.valid()) {
+        const double beats = g.position(pos);
+        m[QStringLiteral("tempoVariable")] = g.variable();
         // Takte bis zum nächsten Hot Cue (wie die „Bars to Cue“-Anzeige)
         double next = -1;
         for (int i = 0; i < 8; ++i) {
@@ -1043,14 +1070,14 @@ QVariantMap DjController::deckInfo(int deck) const {
         bool phrase = false;
         if (next < 0) {
             const double phraseLen = 16.0 * 4.0;
-            next = m_mixer.gridFirstBeat(deck) + (std::floor(beats / phraseLen) + 1.0) * phraseLen * (60.0 / gb);
+            next = g.time((std::floor(beats / phraseLen) + 1.0) * phraseLen);
             phrase = true;
         }
-        m[QStringLiteral("barsToCue")] = (next - pos) / (60.0 / gb) / 4.0;
+        m[QStringLiteral("barsToCue")] = (g.position(next) - beats) / 4.0;
         m[QStringLiteral("barsToPhrase")] = phrase;
         const double ph = m_mixer.phaseOffset(deck);
         m[QStringLiteral("phase")] = std::isnan(ph) ? 0.0 : ph;
-        m[QStringLiteral("beatInBar")] = static_cast<int>(std::floor(beats)) % 4 + 1;
+        m[QStringLiteral("beatInBar")] = static_cast<int>(((static_cast<long long>(std::floor(beats)) % 4) + 4) % 4) + 1;
         m[QStringLiteral("bar")] = static_cast<int>(std::floor(beats / 4)) + 1;
     }
     return m;
@@ -1109,6 +1136,7 @@ bool DjController::startRecording() {
         return false;
     }
     m_writer = writer;
+    m_tracklist.reset();
     ensureAudio();
     m_mixer.setRecorder([this](const float* data, std::size_t frames) {
         std::lock_guard<std::mutex> lock(m_recMutex);
@@ -1133,12 +1161,114 @@ QString DjController::stopRecording() {
     delete m_writer;
     m_writer = nullptr;
     emit recordingChanged();
-    setStatus(tr("Mix gespeichert (%1:%2): %3")
+    // Tracklist daneben: .cue (Player, Mixcloud), .txt (zum Posten), .m3u8 (Playlist)
+    const auto& list = m_tracklist.entries();
+    if (!list.empty()) {
+        const QString base = m_recPath.left(m_recPath.lastIndexOf(QLatin1Char('.')));
+        auto save = [](const QString& file, const std::string& text) {
+            QFile f(file);
+            if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) f.write(text.data(), static_cast<qint64>(text.size()));
+        };
+        save(base + QStringLiteral(".cue"), m_tracklist.cueSheet(str(m_recPath), str(QFileInfo(base).fileName())));
+        save(base + QStringLiteral(".txt"), m_tracklist.text());
+        std::vector<PlaylistItem> items;
+        for (const auto& e : list) {
+            const Entry* en = entry(qstr(e.path));
+            items.push_back({e.path, e.title, e.artist, en ? en->duration : -1.0});
+        }
+        writeM3u(str(base + QStringLiteral(".m3u8")), items, false);
+    }
+    setStatus(tr("Mix gespeichert (%1:%2, %3 Titel in der Tracklist): %4")
                   .arg(static_cast<int>(seconds) / 60)
                   .arg(static_cast<int>(seconds) % 60, 2, 10, QLatin1Char('0'))
+                  .arg(list.size())
                   .arg(QDir::toNativeSeparators(m_recPath)));
     emit mixRecorded(m_recPath);
     return m_recPath;
+}
+
+void DjController::updateTracklist() {
+    // Hörbar: spielt, Kanal-Fader offen, Crossfader nicht ganz auf der anderen Seite
+    const double now = recordSeconds();
+    const double xf = m_mixer.crossfader();
+    for (int d = 0; d < 2; ++d) {
+        const auto t = m_mixer.track(d);
+        const bool side = d == 0 ? xf < 0.9 : xf > -0.9;
+        const bool audible = t && m_mixer.playing(d) && m_mixer.fader(d) > 0.15 && side;
+        m_tracklist.update(now, d, t ? t->path : std::string(), t ? t->title : std::string(), t ? t->artist : std::string(), audible);
+    }
+}
+
+QVariantList DjController::recordTracklist() const {
+    QVariantList out;
+    for (const auto& e : m_tracklist.entries())
+        out << QVariantMap{{QStringLiteral("start"), e.start}, {QStringLiteral("title"), qstr(e.title)},
+                           {QStringLiteral("artist"), qstr(e.artist)}, {QStringLiteral("path"), qstr(e.path)}};
+    return out;
+}
+
+int DjController::importPlaylistFile(const QUrl& url) {
+    const QString file = url.isLocalFile() ? url.toLocalFile() : url.toString();
+    std::string error;
+    bool hls = false;
+    const auto items = readM3u(str(file), &error, &hls);
+    if (hls) {
+        setStatus(tr("Das ist ein HLS-Stream – im Studio unter „Medien importieren“ öffnen"));
+        return -1;
+    }
+    if (items.empty()) {
+        setStatus(tr("Playlist leer oder nicht lesbar: %1").arg(qstr(error)));
+        return -1;
+    }
+    QStringList paths;
+    int missing = 0;
+    for (const auto& it : items) {
+        const QString p = qstr(it.path);
+        if (p.contains(QStringLiteral("://")) || !QFileInfo::exists(p)) {
+            ++missing;
+            continue;
+        }
+        const QString abs = QFileInfo(p).absoluteFilePath();
+        if (!entry(abs)) {
+            Entry& e = addEntry(abs);
+            e.title = it.title.empty() ? niceName(QFileInfo(abs).completeBaseName()) : qstr(it.title);
+            e.artist = qstr(it.artist);
+            if (it.duration > 0) e.duration = it.duration;
+            m_analyzeQueue << abs;
+        }
+        paths << abs;
+    }
+    const int index = createPlaylist(QFileInfo(file).completeBaseName());
+    addToPlaylist(index, paths);
+    saveLibrary();
+    emit libraryChanged();
+    setStatus(missing > 0 ? tr("Playlist übernommen: %1 Titel, %2 nicht gefunden").arg(paths.size()).arg(missing)
+                          : tr("Playlist übernommen: %1 Titel").arg(paths.size()));
+    analyzeNext();
+    return static_cast<int>(paths.size());
+}
+
+bool DjController::exportPlaylist(int index, const QUrl& url) {
+    QString file = url.isLocalFile() ? url.toLocalFile() : url.toString();
+    if (!file.endsWith(QStringLiteral(".m3u"), Qt::CaseInsensitive) && !file.endsWith(QStringLiteral(".m3u8"), Qt::CaseInsensitive))
+        file += QStringLiteral(".m3u8");
+    QStringList paths;
+    if (index == -2) paths = m_history;
+    else if (index >= 0 && index < static_cast<int>(m_playlists.size())) paths = m_playlists[static_cast<std::size_t>(index)].paths;
+    else return false;
+    std::vector<PlaylistItem> items;
+    for (const QString& p : paths) {
+        const Entry* e = entry(p);
+        items.push_back({str(p), e ? str(e->title) : str(QFileInfo(p).completeBaseName()), e ? str(e->artist) : std::string(),
+                         e && e->duration > 0 ? e->duration : -1.0});
+    }
+    std::string error;
+    if (!writeM3u(str(file), items, true, &error)) {
+        setStatus(tr("Playlist nicht gespeichert: %1").arg(qstr(error)));
+        return false;
+    }
+    setStatus(tr("Playlist gespeichert: %1").arg(QDir::toNativeSeparators(file)));
+    return true;
 }
 
 // ------------------------------------------------------------ Einstellungen
@@ -1222,7 +1352,10 @@ void DjController::applyGrid(const QString& path) {
     const Entry* e = entry(path);
     if (!e) return;
     for (int d = 0; d < 2; ++d)
-        if (m_loaded[static_cast<std::size_t>(d)] == path) m_mixer.setBeatGrid(d, e->bpm, e->firstBeat);
+        if (m_loaded[static_cast<std::size_t>(d)] == path) {
+            if (e->beats.size() >= 2) m_mixer.setBeatTimes(d, e->beats);
+            else m_mixer.setBeatGrid(d, e->bpm, e->firstBeat);
+        }
     emit decksChanged();
 }
 
@@ -1247,6 +1380,7 @@ void DjController::setTrackBpm(const QString& path, double bpm) {
         if (m_loaded[static_cast<std::size_t>(d)] == path) first = m_mixer.gridFirstBeat(d);
     e->bpm = std::round(bpm * 100.0) / 100.0;
     e->firstBeat = std::fmod(std::max(0.0, first), 60.0 / e->bpm);
+    e->beats.clear();   // Tempo von Hand: festes Raster
     e->gridEdited = true;
     applyGrid(path);
     saveLibrary();
@@ -1258,6 +1392,29 @@ void DjController::multiplyBpm(int deck, double factor) {
     const QString path = m_loaded[static_cast<std::size_t>(deck & 1)];
     const double bpm = m_mixer.gridBpm(deck);
     if (path.isEmpty() || bpm <= 0) return;
+    Entry* e = entry(path);
+    if (e && e->beats.size() >= 2 && (factor == 2.0 || factor == 0.5)) {
+        // Wechselndes Tempo: Schläge verdoppeln (Mitten einfügen) bzw. jeden zweiten nehmen
+        std::vector<double> out;
+        if (factor == 2.0) {
+            for (std::size_t i = 0; i < e->beats.size(); ++i) {
+                out.push_back(e->beats[i]);
+                if (i + 1 < e->beats.size()) out.push_back(0.5 * (e->beats[i] + e->beats[i + 1]));
+            }
+        } else {
+            for (std::size_t i = 0; i < e->beats.size(); i += 2) out.push_back(e->beats[i]);
+        }
+        if (out.size() >= 2) {
+            e->beats = std::move(out);
+            e->bpm = std::round(bpm * factor * 100.0) / 100.0;
+            e->gridEdited = true;
+            applyGrid(path);
+            saveLibrary();
+            emit libraryChanged();
+            setStatus(tr("Tempo ×%1 (wechselndes Tempo bleibt erhalten)").arg(factor, 0, 'g', 2));
+        }
+        return;
+    }
     setTrackBpm(path, bpm * factor);
 }
 
@@ -1271,6 +1428,13 @@ void DjController::setGridHere(int deck) {
     Entry* e = entry(path);
     const double bpm = m_mixer.gridBpm(deck);
     if (!e || bpm <= 0) return;
+    if (e->beats.size() >= 2) {
+        // Wechselndes Tempo: alle Schläge so verschieben, dass hier einer liegt
+        const DjGrid g = m_mixer.grid(deck);
+        const double pos = m_mixer.position(deck);
+        const double delta = pos - g.time(std::round(g.position(pos)));
+        for (double& b : e->beats) b += delta;
+    }
     e->bpm = bpm;
     e->firstBeat = std::fmod(m_mixer.position(deck), 60.0 / bpm);
     e->gridEdited = true;
@@ -1285,6 +1449,7 @@ void DjController::shiftGrid(int deck, double milliseconds) {
     const double bpm = m_mixer.gridBpm(deck);
     if (!e || bpm <= 0) return;
     const double len = 60.0 / bpm;
+    for (double& b : e->beats) b += milliseconds / 1000.0;
     e->bpm = bpm;
     e->firstBeat = std::fmod(m_mixer.gridFirstBeat(deck) + milliseconds / 1000.0 + len * 64, len);
     e->gridEdited = true;

@@ -56,9 +56,18 @@ Rectangle {
 
     FileDialog {
         id: xmlDialog
-        title: qsTr("rekordbox-XML oder Apple-Music-/iTunes-Library.xml übernehmen")
-        nameFilters: [qsTr("Bibliothek (*.xml)")]
+        title: qsTr("rekordbox-XML, Apple-Music-/iTunes-Library.xml oder Playlist (M3U) übernehmen")
+        nameFilters: [qsTr("Bibliothek oder Playlist (*.xml *.m3u *.m3u8)"), qsTr("Bibliothek (*.xml)"), qsTr("Playlist (*.m3u *.m3u8)")]
         onAccepted: dj.importLibraryXml(selectedFile)
+    }
+    FileDialog {
+        id: m3uSaveDialog
+        property int index: -1
+        title: qsTr("Playlist speichern")
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "m3u8"
+        nameFilters: [qsTr("Playlist (*.m3u8)"), qsTr("Playlist, älteres Format (*.m3u)")]
+        onAccepted: dj.exportPlaylist(index, selectedFile)
     }
     // Playlist anlegen/umbenennen
     Dialog {
@@ -162,7 +171,7 @@ Rectangle {
             readonly property var t: parent ? parent.track : ({})
             readonly property string id: parent ? parent.colId : ""
             text: !t ? "" : id === "artist" ? t.artist : id === "album" ? t.album : id === "genre" ? t.genre
-                : id === "bpm" ? (t.bpm > 0 ? t.bpm.toFixed(2) : t.analyzed ? "–" : "…")
+                : id === "bpm" ? (t.bpm > 0 ? (t.tempoVariable ? "~" : "") + t.bpm.toFixed(2) : t.analyzed ? "–" : "…")
                 : id === "key" ? (t.key || (t.analyzed ? "–" : "…"))
                 : id === "time" ? t.durationText : id === "plays" ? (t.plays > 0 ? String(t.plays) : "")
                 : id === "comment" ? t.comment : id === "added" ? t.addedText : ""
@@ -243,8 +252,9 @@ Rectangle {
     Menu {
         id: playlistMenu
         property int index: -1
-        MenuItem { text: qsTr("Umbenennen …"); onTriggered: { nameDialog.index = playlistMenu.index; nameDialog.open() } }
-        MenuItem { text: qsTr("Löschen"); danger: true; icon.name: "trash"; onTriggered: dj.deletePlaylist(playlistMenu.index) }
+        MenuItem { text: qsTr("Umbenennen …"); enabled: playlistMenu.index >= 0; onTriggered: { nameDialog.index = playlistMenu.index; nameDialog.open() } }
+        MenuItem { text: qsTr("Als M3U8 speichern …"); icon.name: "export"; onTriggered: { m3uSaveDialog.index = playlistMenu.index; m3uSaveDialog.open() } }
+        MenuItem { text: qsTr("Löschen"); danger: true; icon.name: "trash"; enabled: playlistMenu.index >= 0; onTriggered: dj.deletePlaylist(playlistMenu.index) }
     }
     // Rechtsklick auf einen Track
     Menu {
@@ -917,7 +927,7 @@ Rectangle {
                             ToolTip.text: modelData.path
                         }
                     }
-                    Button { Layout.fillWidth: true; text: qsTr("rekordbox / iTunes …"); icon.name: "import"; flat: true; onClicked: xmlDialog.open() }
+                    Button { Layout.fillWidth: true; text: qsTr("rekordbox / iTunes / M3U …"); icon.name: "import"; flat: true; onClicked: xmlDialog.open() }
                 }
                 }
                 Rectangle { Layout.fillHeight: true; Layout.preferredWidth: 1; color: Theme.border }

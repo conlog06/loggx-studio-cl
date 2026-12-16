@@ -1003,6 +1003,13 @@ int main(int argc, char** argv) {
         CHECK(dj.playlists().size() == 1 && dj.playlists().first().toMap().value("count").toInt() == 1);
         dj.setView(pl);
         CHECK(dj.trackCount() == 1 && dj.pathAt(0) == song);
+        // Playlist als M3U8 speichern und wieder einlesen
+        const QString m3u = dir.filePath("warmup.m3u8");
+        CHECK(dj.exportPlaylist(pl, QUrl::fromLocalFile(m3u)) && QFile::exists(m3u));
+        CHECK(dj.importLibraryXml(QUrl::fromLocalFile(m3u)) == 1);
+        CHECK(dj.playlists().size() == 2 && dj.playlists().at(1).toMap().value("name").toString() == QStringLiteral("warmup"));
+        CHECK(dj.library().size() == 1);   // keine doppelten Einträge
+        dj.deletePlaylist(1);
         dj.setView(-1);
         dj.togglePlay(0);
         dj.togglePlay(0);

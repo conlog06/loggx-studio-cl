@@ -122,6 +122,7 @@ add_library(loggx_engine STATIC
   engine/src/ImageOps.cpp engine/src/Synth.cpp engine/src/AudioFx.cpp engine/src/Beat.cpp
   engine/src/Parallel.cpp engine/src/Spectral.cpp engine/src/AiSeparation.cpp engine/src/Demucs.cpp engine/src/Dj.cpp
   engine/src/DjSamples.cpp
+  engine/src/DjPlaylist.cpp
   engine/src/StemsDsp.cpp
   engine/src/Mastering.cpp
   engine/src/MaskTracking.cpp

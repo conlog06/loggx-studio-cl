@@ -269,6 +269,11 @@ struct BeatInfo {
 };
 BeatInfo detectBeats(const std::string& path, TimeUs maxDuration = 120 * kSecond, double minBpm = 70.0,
                      double maxBpm = 180.0);
+// Schläge über die ganze Länge verfolgen (für Tracks mit wechselndem Tempo,
+// z. B. Live-Schlagzeug oder Tempo-Rampen). bpm = mittleres Tempo als Ausgang.
+// Liefert Schlagzeiten in Sekunden (ab Beginn von mono); variable = true, wenn
+// das Tempo spürbar schwankt (sonst genügt ein festes Raster).
+std::vector<double> trackBeatTimes(const float* mono, std::size_t count, int sampleRate, double bpm, bool* variable = nullptr);
 // Tempo-Bereich wie in DJ-Programmen: das Ergebnis wird durch Verdoppeln/
 // Halbieren hineingefaltet (z. B. 70–180 BPM).
 BeatInfo detectBeatsFromSamples(const float* mono, std::size_t count, int sampleRate, double minBpm = 70.0,

@@ -271,6 +271,74 @@ BeatInfo detectBeatsFromSamples(const float* mono, std::size_t count, int rate, 
     return info;
 }
 
+std::vector<double> trackBeatTimes(const float* mono, std::size_t count, int rate, double bpm, bool* variable) {
+    if (variable) *variable = false;
+    std::vector<double> beats;
+    if (bpm <= 0 || !mono || count == 0) return beats;
+    std::vector<double> full, low;
+    double hopSec = 0, latency = 0;
+    onsetCurve(mono, count, rate, full, low, hopSec, latency);
+    const std::size_t n = full.size();
+    const double tau = 60.0 / bpm / hopSec;   // Schlagabstand in Werten
+    if (n < static_cast<std::size_t>(tau * 16)) return beats;
+    std::vector<double> o(n);
+    for (std::size_t i = 0; i < n; ++i) o[i] = full[i] + 0.8 * low[i];
+    // Dynamische Programmierung (nach Ellis 2007): bester Pfad aus Einsätzen,
+    // Strafe für Abweichung vom Schlagabstand (logarithmisch, Tempo darf wandern)
+    constexpr double kAlpha = 120.0;
+    std::vector<double> score(n, 0.0);
+    std::vector<int> back(n, -1);
+    const int lo = std::max(1, static_cast<int>(std::floor(tau * 0.8))), hi = static_cast<int>(std::ceil(tau * 1.25));
+    std::vector<double> pen(static_cast<std::size_t>(hi + 1), 0.0);
+    for (int d = lo; d <= hi; ++d) pen[static_cast<std::size_t>(d)] = kAlpha * std::pow(std::log(d / tau), 2.0);
+    for (std::size_t t = 0; t < n; ++t) {
+        double best = 0.0;
+        int arg = -1;
+        for (int d = lo; d <= hi && static_cast<std::size_t>(d) <= t; ++d) {
+            const double v = score[t - static_cast<std::size_t>(d)] - pen[static_cast<std::size_t>(d)];
+            if (v > best) {
+                best = v;
+                arg = static_cast<int>(t) - d;
+            }
+        }
+        score[t] = o[t] + best;
+        back[t] = arg;
+    }
+    // Ende: bestes Ergebnis im letzten Schlag
+    std::size_t end = n - 1;
+    for (std::size_t t = n - 1 - std::min<std::size_t>(n - 1, static_cast<std::size_t>(tau)); t < n; ++t)
+        if (score[t] > score[end]) end = t;
+    std::vector<std::size_t> idx;
+    for (int t = static_cast<int>(end); t >= 0; t = back[static_cast<std::size_t>(t)]) idx.push_back(static_cast<std::size_t>(t));
+    std::reverse(idx.begin(), idx.end());
+    if (idx.size() < 16) return beats;
+    // Glätten: Zeit je Schlag aus einer Geraden über ±4 Schläge (nimmt das Zittern von ±1 Wert)
+    const std::size_t m = idx.size();
+    beats.resize(m);
+    for (std::size_t i = 0; i < m; ++i) {
+        const std::size_t a = i >= 4 ? i - 4 : 0, b = std::min(m - 1, i + 4);
+        double sx = 0, sy = 0, sxx = 0, sxy = 0;
+        const double cnt = static_cast<double>(b - a + 1);
+        for (std::size_t k = a; k <= b; ++k) {
+            const double x = static_cast<double>(k) - static_cast<double>(i), y = static_cast<double>(idx[k]) * hopSec;
+            sx += x; sy += y; sxx += x * x; sxy += x * y;
+        }
+        const double slope = (cnt * sxy - sx * sy) / std::max(1e-12, cnt * sxx - sx * sx);
+        const double icpt = (sy - slope * sx) / cnt;
+        beats[i] = icpt + latency;
+    }
+    // Schwankt das Tempo? Abschnitte zu 16 Schlägen vergleichen (5.–95. Perzentil)
+    std::vector<double> sections;
+    for (std::size_t i = 0; i + 16 < m; i += 8) sections.push_back((beats[i + 16] - beats[i]) / 16.0);
+    if (sections.size() >= 4) {
+        std::sort(sections.begin(), sections.end());
+        const double p5 = sections[sections.size() / 20], p95 = sections[sections.size() - 1 - sections.size() / 20];
+        const double mid = sections[sections.size() / 2];
+        if (variable) *variable = (p95 - p5) / mid > 0.02;
+    }
+    return beats;
+}
+
 BeatInfo detectBeats(const std::string& path, TimeUs maxDuration, double minBpm, double maxBpm) {
     constexpr int rate = 22050;
     AudioReader reader;
