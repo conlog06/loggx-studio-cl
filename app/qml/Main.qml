@@ -48,6 +48,7 @@ ApplicationWindow {
         if (showSubtitles) subtitleDialog.open()
         if (showDialog === "duck") duckDialog.open()
         else if (showDialog === "pause") pauseDialog.open()
+        else if (showDialog === "stream") streamDialog.open()
     }
     // Aus dem DJ-Bereich: Track im Musik-Editor öffnen
     Connections {
@@ -162,11 +163,42 @@ ApplicationWindow {
         title: qsTr("Medien importieren")
         fileMode: FileDialog.OpenFiles
         nameFilters: [
-            qsTr("Medien (*.mp4 *.mov *.mkv *.webm *.avi *.m4v *.mp3 *.wav *.flac *.aac *.m4a *.ogg *.opus *.png *.jpg *.jpeg *.webp *.tif *.tiff %1)").arg("*.cr2 *.cr3 *.nef *.arw *.dng *.raf *.orf *.rw2 *.pef *.srw *.3fr *.iiq"),
+            qsTr("Medien (*.mp4 *.mov *.mkv *.webm *.avi *.m4v *.ts *.m3u8 *.mp3 *.wav *.flac *.aac *.m4a *.ogg *.opus *.png *.jpg *.jpeg *.webp *.tif *.tiff %1)").arg("*.cr2 *.cr3 *.nef *.arw *.dng *.raf *.orf *.rw2 *.pef *.srw *.3fr *.iiq"),
+            qsTr("HLS-Stream (*.m3u8)"),
             qsTr("RAW-Fotos (%1)").arg("*.cr2 *.cr3 *.nef *.arw *.dng *.raf *.orf *.rw2 *.pef *.srw *.3fr *.iiq"),
             qsTr("Alle Dateien (*)")
         ]
         onAccepted: app.importMedia(selectedFiles)
+    }
+    // HLS-Stream über eine Adresse (.m3u8)
+    Dialog {
+        id: streamDialog
+        title: qsTr("Stream importieren")
+        modal: true
+        anchors.centerIn: parent
+        width: 520
+        onOpened: { streamUrl.text = ""; streamUrl.forceActiveFocus() }
+        footer: DialogButtonBox {
+            Button { text: qsTr("Laden"); highlighted: true; enabled: streamUrl.text.trim().length > 8 && !app.working; DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole }
+            Button { text: qsTr("Abbrechen"); DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+        }
+        onAccepted: app.importStream(streamUrl.text)
+        contentItem: ColumnLayout {
+            spacing: 8
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                color: Theme.dim
+                text: qsTr("Adresse einer HLS-Liste (.m3u8). Video und Ton werden ohne Qualitätsverlust als MP4 gespeichert und landen in den Medien. Live-Streams werden mitgeschnitten, bis du „Abbrechen“ drückst. Nur Streams verwenden, die du nutzen darfst.")
+            }
+            TextField {
+                id: streamUrl
+                Layout.fillWidth: true
+                placeholderText: "https://…/index.m3u8"
+                selectByMouse: true
+                onAccepted: if (text.trim().length > 8) streamDialog.accept()
+            }
+        }
     }
     // Projekt als eigene Vorlage speichern
     Dialog {
@@ -738,7 +770,7 @@ ApplicationWindow {
         anchors.fill: parent
         currentIndex: window.djMode ? 6 : app.showStart ? 5 : window.page
 
-        MediaPage { onImportRequested: importDialog.open(); onMulticamRequested: multicamDialog.open() }
+        MediaPage { onImportRequested: importDialog.open(); onMulticamRequested: multicamDialog.open(); onStreamRequested: streamDialog.open() }
         EditPage {
             onImportRequested: importDialog.open()
             onMulticamRequested: multicamDialog.open()

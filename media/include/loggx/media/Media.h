@@ -2,7 +2,9 @@
 // und Export. Die FFmpeg-Typen bleiben hinter Impl-Zeigern verborgen.
 #pragma once
 
+#include <atomic>
 #include <cstddef>
+#include <functional>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -107,6 +109,21 @@ void setRawCacheDir(const std::string& dir);
 std::string developRaw(const std::string& path, std::string* error = nullptr);
 
 std::vector<std::string> availableEncoders();
+
+// ---- HLS (.m3u8): Video-/Audio-Streams als Datei oder Adresse
+// true, wenn die Datei/Adresse eine HLS-Liste ist (#EXT-X-… bzw. .m3u8-URL)
+bool isHlsSource(const std::string& pathOrUrl);
+struct RemuxResult {
+    bool ok = false;
+    std::string error;
+    bool live = false;       // Live-Stream: mitgeschnitten bis Abbruch/Höchstlänge
+    double seconds = 0.0;    // Länge der Datei
+    std::string path;        // geschriebene Datei (.mkv statt .mp4, wenn ein Codec nicht in MP4 passt)
+};
+// Ohne Neukodieren in MP4 kopieren (Video + Ton; passt ein Codec nicht in MP4: MKV). Bei Live-Streams wird bis
+// maxSeconds oder zum Abbruch mitgeschnitten. progress: 0..1
+RemuxResult remuxToMp4(const std::string& input, const std::string& output, const std::function<void(double)>& progress = {},
+                       const std::atomic<bool>* cancel = nullptr, double maxSeconds = 4 * 3600.0);
 
 // Schreibt eine MP4/MOV/MKV-Datei (Container nach Dateiendung) mit H.264
 // oder H.265 und AAC.

@@ -238,6 +238,38 @@ void testHdr(const fs::path& dir) {
     CHECK(!e2.open(h264, &error));
 }
 
+// HLS: zwei TS-Segmente + Liste → MP4 ohne Neukodieren
+void testHls(const fs::path& dir) {
+    const fs::path hls = dir / "hls";
+    fs::create_directories(hls);
+    for (int seg = 0; seg < 2; ++seg)
+        if (!makeSource((hls / ("seg" + std::to_string(seg) + ".ts")).string())) {
+            std::printf("HLS übersprungen: TS nicht schreibbar\n");
+            return;
+        }
+    {
+        std::ofstream o(hls / "index.m3u8");
+        o << "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:0\n"
+             "#EXTINF:4.0,\nseg0.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:4.0,\nseg1.ts\n#EXT-X-ENDLIST\n";
+    }
+    const std::string list = (hls / "index.m3u8").string(), mp4 = (dir / "hls.mp4").string();
+    CHECK(isHlsSource(list));
+    CHECK(isHlsSource("https://example.com/live/master.m3u8?token=1"));
+    CHECK(!isHlsSource((dir / "nicht.mp4").string()));
+    double last = -1;
+    const RemuxResult r = remuxToMp4(list, mp4, [&](double p) { last = p; });
+    std::printf("HLS → MP4: ok=%d, %.2f s, live=%d %s\n", r.ok ? 1 : 0, r.seconds, r.live ? 1 : 0, r.error.c_str());
+    CHECK(r.ok && !r.live && r.seconds > 7.0 && last > 0.9);
+    MediaAsset a;
+    CHECK(probeMedia(mp4, a));
+    CHECK(a.hasVideo && a.hasAudio && std::abs(static_cast<double>(a.duration) / 1e6 - 8.0) < 0.3);
+    // Bild aus dem zweiten Segment (Sekunde 5 = grün)
+    VideoReader vr;
+    std::vector<std::uint8_t> px;
+    CHECK(vr.open(mp4) && vr.frameAt(5'500'000, 32, 18, px));
+    if (!px.empty()) CHECK(px[1] > 150 && px[0] < 80);
+}
+
 // Masken-Tracking: ein strukturiertes Quadrat wandert nach rechts unten
 void testMaskTracking(const fs::path& dir) {
     const int w = 320, h = 180, fps = 25, frames = 40;
@@ -698,6 +730,7 @@ int main() {
     run(dir);
     testProRes(dir);
     testHdr(dir);
+    testHls(dir);
     testAv1(dir);
     testRaw(dir);
     testAudioSync(dir);

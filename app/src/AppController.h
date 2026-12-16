@@ -407,6 +407,9 @@ public:
 
     // ---- Medien und Timeline
     Q_INVOKABLE void importMedia(const QList<QUrl>& urls);
+    // HLS-Stream (.m3u8-Datei oder Adresse) als MP4 übernehmen (ohne Neukodieren);
+    // Live-Streams werden mitgeschnitten, bis „Abbrechen“ gedrückt wird
+    Q_INVOKABLE bool importStream(const QString& urlOrPath);
     Q_INVOKABLE bool removeAsset(const QString& assetId);
     Q_INVOKABLE bool addAssetToTimeline(const QString& assetId);
     Q_INVOKABLE bool addClipAt(const QString& assetId, int trackIndex, double seconds);

@@ -18,6 +18,7 @@
 #include <QJsonObject>
 #include <QMediaDevices>
 #include <QStandardPaths>
+#include <QRegularExpression>
 
 using namespace loggx;
 
@@ -425,8 +426,13 @@ void AppController::importMedia(const QList<QUrl>& urls) {
     int added = 0;
     QString lastError, videoWarning;
     Project before = m_project;
+    QStringList streams;
     for (const QUrl& url : urls) {
         const QString path = url.isLocalFile() ? url.toLocalFile() : url.toString();
+        if (isHlsSource(str(path))) {   // HLS: erst als MP4 holen
+            streams << path;
+            continue;
+        }
         const bool known = std::any_of(m_project.assets.begin(), m_project.assets.end(),
                                        [&](const MediaAsset& a) { return qstr(a.path) == path; });
         if (known) continue;
@@ -457,6 +463,63 @@ void AppController::importMedia(const QList<QUrl>& urls) {
         setStatus(videoWarning);
     else if (added > 0)
         setStatus(tr("%1 Datei(en) importiert").arg(added));
+    for (const QString& s : streams) importStream(s);   // nacheinander (einer läuft, weitere werden gemeldet)
+}
+
+bool AppController::importStream(const QString& source) {
+    QString src = source.trimmed();
+    if (src.startsWith(QStringLiteral("file://"))) src = QUrl(src).toLocalFile();
+    if (src.isEmpty()) return false;
+    if (m_task) {
+        setStatus(tr("Es läuft schon eine Aufgabe – Stream danach erneut importieren"));
+        return false;
+    }
+    const bool url = src.contains(QStringLiteral("://"));
+    if (!url && !QFileInfo::exists(src)) {
+        setStatus(tr("Datei nicht gefunden: %1").arg(src));
+        return false;
+    }
+    QString folder;
+    if (!m_filePath.isEmpty())
+        folder = QFileInfo(m_filePath).absolutePath() + QLatin1Char('/') + projectName() + tr(" – Streams");
+    else
+        folder = QStandardPaths::writableLocation(QStandardPaths::MoviesLocation) + QStringLiteral("/LoggX Streams");
+    if (!QDir().mkpath(folder)) {
+        setStatus(tr("Ordner kann nicht angelegt werden: %1").arg(folder));
+        return false;
+    }
+    // Name: Datei- bzw. letzter sinnvoller Teil der Adresse (ohne „index“/„master“/„playlist“)
+    QString name;
+    const QStringList parts = (url ? QUrl(src).path() : QDir::fromNativeSeparators(src)).split(QLatin1Char('/'), Qt::SkipEmptyParts);
+    for (auto it = parts.rbegin(); it != parts.rend() && name.isEmpty(); ++it) {
+        const QString base = QFileInfo(*it).completeBaseName();
+        static const QStringList generic = {QStringLiteral("index"), QStringLiteral("master"), QStringLiteral("playlist"), QStringLiteral("prog_index"),
+                                            QStringLiteral("chunklist"), QStringLiteral("stream"), QStringLiteral("live")};
+        if (!base.isEmpty() && !generic.contains(base.toLower())) name = base;
+    }
+    if (name.isEmpty()) name = tr("Stream");
+    name.replace(QRegularExpression(QStringLiteral("[\\\\/:*?\"<>|]")), QStringLiteral("_"));
+    QString out = folder + QLatin1Char('/') + name + QStringLiteral(".mp4");
+    for (int n = 2; QFileInfo::exists(out); ++n) out = folder + QLatin1Char('/') + QStringLiteral("%1 (%2).mp4").arg(name).arg(n);
+    auto result = std::make_shared<RemuxResult>();
+    const std::string in = str(src), outPath = str(out);
+    runTask(tr("Stream wird geladen …"),
+            [in, outPath, result](const std::function<void(double)>& progress, const std::atomic<bool>& cancel) {
+                *result = remuxToMp4(in, outPath, progress, &cancel);
+            },
+            [this, result] {
+                if (!result->ok) {
+                    setStatus(tr("Stream nicht übernommen: %1").arg(qstr(result->error)));
+                    return;
+                }
+                const QString file = qstr(result->path);
+                const auto before = m_project.assets.size();
+                importMedia({QUrl::fromLocalFile(file)});
+                if (m_project.assets.size() == before) return;   // Fehlermeldung kommt vom Import
+                setStatus(result->live ? tr("Live-Stream mitgeschnitten (%1 s): %2").arg(result->seconds, 0, 'f', 0).arg(QDir::toNativeSeparators(file))
+                                       : tr("Stream gespeichert: %1").arg(QDir::toNativeSeparators(file)));
+            });
+    return true;
 }
 
 bool AppController::removeAsset(const QString& assetId) {

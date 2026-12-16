@@ -602,6 +602,24 @@ int main(int argc, char** argv) {
             CHECK(std::abs((before - q.duration()) - 1.0) < 0.06);
             q.undo();
             CHECK(std::abs(q.duration() - before) < 0.01);
+            // HLS-Liste (lokal, 1 Segment aus der WAV) über den normalen Import
+            {
+                QDir(dir.path()).mkpath("hls");
+                QFile::copy(wav, dir.filePath("hls/teil0.wav"));
+                QFile m(dir.filePath("hls/Konzert.m3u8"));
+                CHECK(m.open(QIODevice::WriteOnly));
+                m.write("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:5\n#EXTINF:4.0,\nteil0.wav\n#EXT-X-ENDLIST\n");
+                m.close();
+                const int assetsBefore = q.assets().size();
+                q.importMedia({QUrl::fromLocalFile(dir.filePath("hls/Konzert.m3u8"))});
+                CHECK(waitFor([&] { return !q.working() && q.assets().size() > assetsBefore; }, 20000));
+                bool found = false;
+                for (const QVariant& v : q.assets()) found = found || v.toMap().value("name").toString().startsWith(QStringLiteral("Konzert"));
+                std::printf("HLS-Import: %s\n", qPrintable(q.status()));
+                CHECK(found);
+                QDir streams(QStandardPaths::writableLocation(QStandardPaths::MoviesLocation) + QStringLiteral("/LoggX Streams"));
+                for (const QString& f : streams.entryList({QStringLiteral("Konzert*")}, QDir::Files)) streams.remove(f);
+            }
             // Ducking: Musik (Sinus) auf eigener Spur „Musik“ unter der Sprache
             q.addTrack(false);
             int ti = -1;

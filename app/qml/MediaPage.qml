@@ -8,6 +8,7 @@ Item {
     id: root
     signal importRequested()
     signal multicamRequested()
+    signal streamRequested()
 
     RowLayout {
         anchors.fill: parent
@@ -22,6 +23,7 @@ Item {
                 Layout.fillWidth: true
                 Label { text: qsTr("Medien"); font.pixelSize: 22; font.bold: true; Layout.fillWidth: true }
                 Button { text: qsTr("Multicam …"); icon.name: "film"; onClicked: root.multicamRequested() }
+                Button { text: qsTr("Stream (m3u8) …"); icon.name: "import"; onClicked: root.streamRequested() }
                 Button { text: qsTr("Importieren …"); highlighted: true; onClicked: root.importRequested() }
             }
             Rectangle {
