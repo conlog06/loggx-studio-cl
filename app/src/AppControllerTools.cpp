@@ -12,7 +12,12 @@
 #include <QStandardPaths>
 #include <QTimer>
 
+#include <QCryptographicHash>
+#include <QDateTime>
+#include <QStandardPaths>
+
 #include "AppController.h"
+#include "Workers.h"
 #include "GpuGl.h"
 #include "MicRecorder.h"
 #include <QAudioSink>
@@ -568,6 +573,83 @@ void AppController::setGpuRenderingOn(bool on) {
     emit gpuChanged();
     requestFrame();
 }
+bool AppController::previewProxies() const { return PreviewWorker::useProxies(); }
+void AppController::setPreviewProxies(bool on) {
+    PreviewWorker::setUseProxies(on);
+    QSettings().setValue(QStringLiteral("preview/proxies"), on);
+    emit gpuChanged();
+    requestFrame();
+    if (on) createProxies(false);
+}
+
+int AppController::createProxies(bool all) {
+    if (m_task) return 0;
+    struct Job {
+        std::string assetId, path, out;
+    };
+    const QString folder = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/proxies");
+    QDir().mkpath(folder);
+    std::vector<Job> jobs;
+    for (const MediaAsset& a : m_project.assets) {
+        if (!a.hasVideo || a.isStill || a.height <= 0) continue;
+        if (!all && a.height <= 1440 && a.width <= 2560) continue;
+        if (!a.proxy.empty() && QFileInfo::exists(qstr(a.proxy))) continue;
+        const QFileInfo fi(qstr(a.path));
+        // Name aus Pfad, Größe und Änderungszeit: gleiche Datei → gleicher Proxy
+        const QByteArray key = (fi.absoluteFilePath() + QString::number(fi.size()) + QString::number(fi.lastModified().toSecsSinceEpoch())).toUtf8();
+        const QString out = folder + QLatin1Char('/') + QString::fromLatin1(QCryptographicHash::hash(key, QCryptographicHash::Sha1).toHex().left(16)) +
+                            QStringLiteral(".mp4");
+        jobs.push_back({a.id, a.path, str(out)});
+    }
+    if (jobs.empty()) {
+        if (all) setStatus(tr("Alle Videos haben schon einen Proxy"));
+        return 0;
+    }
+    auto done = std::make_shared<std::vector<std::pair<std::string, std::string>>>();
+    runTask(tr("Proxys werden erstellt …"),
+            [jobs, done](const std::function<void(double)>& progress, const std::atomic<bool>& cancel) {
+                for (std::size_t i = 0; i < jobs.size() && !cancel.load(); ++i) {
+                    // schon vorhanden (anderes Projekt)? sonst erstellen
+                    bool ok = QFileInfo::exists(QString::fromStdString(jobs[i].out));
+                    if (!ok) {
+                        const std::string tmp = jobs[i].out + ".part.mp4";
+                        ok = makeProxy(jobs[i].path, tmp, 540, [&](double p) {
+                            progress((static_cast<double>(i) + p) / static_cast<double>(jobs.size()));
+                        }, &cancel);
+                        ok = ok && QFile::rename(QString::fromStdString(tmp), QString::fromStdString(jobs[i].out));
+                        if (!ok) QFile::remove(QString::fromStdString(tmp));
+                    }
+                    if (ok) done->push_back({jobs[i].assetId, jobs[i].out});
+                }
+            },
+            [this, done] {
+                if (done->empty()) {
+                    setStatus(tr("Keine Proxys erstellt"));
+                    return;
+                }
+                apply([&](Project& p) {
+                    for (const auto& [id, path] : *done)
+                        for (MediaAsset& a : p.assets)
+                            if (a.id == id) a.proxy = path;
+                    return true;
+                });
+                setStatus(tr("%1 Proxy(s) erstellt – die Vorschau läuft jetzt flüssiger, der Export nutzt die Originale").arg(done->size()));
+            });
+    return static_cast<int>(jobs.size());
+}
+
+void AppController::deleteProxies() {
+    int n = 0;
+    for (const MediaAsset& a : m_project.assets)
+        if (!a.proxy.empty()) n += QFile::remove(qstr(a.proxy)) ? 1 : 0;
+    apply([](Project& p) {
+        bool any = false;
+        for (MediaAsset& a : p.assets) any = any || !a.proxy.empty(), a.proxy.clear();
+        return any;
+    });
+    setStatus(tr("%1 Proxy(s) gelöscht").arg(n));
+}
+
 bool AppController::hwDecodingOn() const { return loggx::hardwareDecoding(); }
 void AppController::setHwDecodingOn(bool on) {
     loggx::setHardwareDecoding(on);

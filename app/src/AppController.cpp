@@ -79,6 +79,7 @@ AppController::AppController(QObject* parent)
     m_aiAutoDownload = QSettings().value(QStringLiteral("ai/autoDownload"), false).toBool();
     m_recordLatencyMs = std::clamp(QSettings().value(QStringLiteral("mic/latencyMs"), -1).toInt(), -1, 1000);
     loggx::setGpuRendering(QSettings().value(QStringLiteral("gpu/render"), !gpuIsSoftware()).toBool());
+    PreviewWorker::setUseProxies(QSettings().value(QStringLiteral("preview/proxies"), true).toBool());
     loggx::setHardwareDecoding(QSettings().value(QStringLiteral("gpu/decode"), true).toBool());
     if (m_aiAutoDownload) QTimer::singleShot(4000, this, [this] { downloadAllModels(); });
     QTimer::singleShot(0, this, [this] { updateCutoutModel(); });   // mitgeliefertes Freistellungs-Modell nutzen
@@ -382,6 +383,7 @@ QVariantList AppController::assets() const {
         m[QStringLiteral("hasAudio")] = a.hasAudio;
         m[QStringLiteral("isStill")] = a.isStill;
         m[QStringLiteral("hdr")] = qstr(a.hdr);
+        m[QStringLiteral("proxy")] = !a.proxy.empty();
         QString info;
         if (a.isStill)
             info = tr("Bild · %1×%2").arg(a.width).arg(a.height);
@@ -483,7 +485,10 @@ void AppController::importMedia(const QList<QUrl>& urls) {
         else
             setStatus(tr("%1 Datei(en) importiert").arg(added));
     }
-    for (const QString& s : streams) importStream(s);   // nacheinander (einer läuft, weitere werden gemeldet)
+    for (const QString& s : streams) importStream(s);
+    // Große Videos (über 1440p): Proxy für flüssige Vorschau im Hintergrund
+    if (added > 0 && PreviewWorker::useProxies() && streams.isEmpty())
+        QTimer::singleShot(500, this, [this] { createProxies(false); });   // nacheinander (einer läuft, weitere werden gemeldet)
 }
 
 bool AppController::importStream(const QString& source) {

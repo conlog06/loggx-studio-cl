@@ -143,6 +143,20 @@ Dialog {
                                                        : qsTr("Auf diesem System ist keine Hardware-Dekodierung verfügbar.")
                         Switch { enabled: app.hwDecoderName !== ""; checked: app.hwDecoding && app.hwDecoderName !== ""; onToggled: app.hwDecoding = checked }
                     }
+                    Row2 {
+                        label: qsTr("Proxys für die Vorschau")
+                        hint: qsTr("Videos über 1440p (4K, 6K, 8K) bekommen im Hintergrund eine kleine Schnittkopie (540p) – die Vorschau läuft flüssig, der Export nimmt immer die Originale.")
+                        Switch { checked: app.previewProxies; onToggled: app.previewProxies = checked }
+                    }
+                    Row2 {
+                        label: qsTr("Proxys verwalten")
+                        hint: qsTr("Auch für HD-Videos erstellen (schwache Rechner) oder alle Proxys dieses Projekts löschen.")
+                        RowLayout {
+                            spacing: 6
+                            Button { text: qsTr("Für alle erstellen"); enabled: !app.working; onClicked: app.createProxies(true) }
+                            Button { text: qsTr("Löschen"); onClicked: app.deleteProxies() }
+                        }
+                    }
                     Heading { text: qsTr("Updates") }
                     Row2 {
                         label: qsTr("Automatisch nach Updates suchen")

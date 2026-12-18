@@ -456,10 +456,14 @@ void Compositor::drawClip(const Clip& clip, TimeUs t, int w, int h, std::vector<
         const MediaAsset* asset = m_project->findAsset(clip.assetId);
         if (!asset || !asset->hasVideo || asset->width <= 0 || asset->height <= 0) return;
         auto& source = m_sources[clip.id];
+        const std::string& path = m_useProxies && !asset->proxy.empty() ? asset->proxy : asset->path;
+        if (source && source->path != path) source.reset();   // Proxy an/aus
         if (!source) {
             source = std::make_unique<Source>();
-            source->path = asset->path;
-            source->failed = !source->reader.open(asset->path);
+            source->path = path;
+            source->failed = !source->reader.open(path);
+            // Proxy fehlt (gelöscht, anderer Rechner): Original nehmen
+            if (source->failed && path != asset->path) source->failed = !source->reader.open(asset->path);
         }
         if (source->failed) return;
         source->reader.setColorTarget(m_project->hdr ? ColorTarget::Hlg : ColorTarget::Sdr);

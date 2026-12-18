@@ -68,6 +68,7 @@ Item {
                                     color: row.modelData.missing ? Theme.danger : Theme.dim
                                     text: (row.modelData.missing ? qsTr("Datei nicht gefunden") : row.modelData.info)
                                           + (row.modelData.hdr ? " · HDR " + row.modelData.hdr : "")
+                                          + (row.modelData.proxy ? " · Proxy" : "")
                                           + " · " + row.modelData.path
                                 }
                             }

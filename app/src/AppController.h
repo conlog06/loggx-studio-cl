@@ -126,6 +126,7 @@ class AppController : public QObject {
     Q_PROPERTY(bool aiAutoDownload READ aiAutoDownload WRITE setAiAutoDownload NOTIFY modelsChanged)
     // Grafikkarte: Effekte/Zusammensetzen (OpenGL) und Video-Dekodierung
     Q_PROPERTY(bool gpuRendering READ gpuRenderingOn WRITE setGpuRenderingOn NOTIFY gpuChanged)
+    Q_PROPERTY(bool previewProxies READ previewProxies WRITE setPreviewProxies NOTIFY gpuChanged)
     Q_PROPERTY(bool hwDecoding READ hwDecodingOn WRITE setHwDecodingOn NOTIFY gpuChanged)
     Q_PROPERTY(QString gpuName READ gpuName CONSTANT)
     Q_PROPERTY(QString hwDecoderName READ hwDecoderName CONSTANT)
@@ -403,6 +404,11 @@ public:
     QVariantList aiModels() const;
     bool aiAutoDownload() const { return m_aiAutoDownload; }
     bool gpuRenderingOn() const;
+    bool previewProxies() const;
+    void setPreviewProxies(bool on);
+    // Proxys (kleine Schnittkopien) erstellen: all = auch für HD, sonst ab 1440p
+    Q_INVOKABLE int createProxies(bool all);
+    Q_INVOKABLE void deleteProxies();
     void setGpuRenderingOn(bool on);
     bool hwDecodingOn() const;
     void setHwDecodingOn(bool on);

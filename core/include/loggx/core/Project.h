@@ -45,6 +45,7 @@ struct MediaAsset {
     bool isStill = false;
     std::string videoCodec;   // z. B. "h264", "av1" (nur zur Laufzeit, für Meldungen)
     std::string hdr;          // "PQ" oder "HLG" bei HDR-Material, sonst leer (zur Laufzeit)
+    std::string proxy;        // kleine Schnittkopie fürs flüssige Abspielen (nur Vorschau)
     // Ergebnis der Musik-Analyse (0 / -1 = noch nicht analysiert)
     double bpm = 0.0;
     TimeUs firstBeat = 0;

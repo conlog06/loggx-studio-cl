@@ -19,6 +19,9 @@
 class PreviewWorker : public QThread {
     Q_OBJECT
 public:
+    // Vorschau liest Proxy-Dateien (wo vorhanden) statt der Originale
+    static void setUseProxies(bool on);
+    static bool useProxies();
     explicit PreviewWorker(QObject* parent = nullptr);
     ~PreviewWorker() override;
 

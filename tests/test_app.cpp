@@ -623,6 +623,16 @@ int main(int argc, char** argv) {
             std::printf("Sprecher-Multicam: %s (%s)\n", qPrintable(shots.join(", ")), qPrintable(q.status()));
             CHECK(pt && pt->clips.size() == 2 && pt->clips[0].angle == 0 && pt->clips[1].angle == 1 &&
                   std::abs(pt->clips[1].start / 1e6 - 5.0) < 0.4);
+            // Proxys für alle Videos (HD nur auf Wunsch)
+            CHECK(q.createProxies(false) == 0);
+            CHECK(q.createProxies(true) == 2);
+            CHECK(waitFor([&] { return !q.working(); }, 60000));
+            int proxies = 0;
+            for (const auto& a : q.project().assets) proxies += !a.proxy.empty() && QFile::exists(QString::fromStdString(a.proxy)) ? 1 : 0;
+            std::printf("Proxys: %d (%s)\n", proxies, qPrintable(q.status()));
+            CHECK(proxies == 2);
+            q.deleteProxies();
+            for (const auto& a : q.project().assets) CHECK(a.proxy.empty());
             q.discardRecovery();
         }
         // Latenzausgleich der Aufnahme: schon gelieferte Frames + Latenz

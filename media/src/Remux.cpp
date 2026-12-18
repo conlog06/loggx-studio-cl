@@ -194,4 +194,50 @@ RemuxResult remuxToMp4(const std::string& input, const std::string& output, cons
     return r;
 }
 
+bool makeProxy(const std::string& input, const std::string& output, int maxHeight, const std::function<void(double)>& progress,
+               const std::atomic<bool>* cancel, std::string* error) {
+    MediaAsset a;
+    if (!probeMedia(input, a) || !a.hasVideo || a.width <= 0 || a.height <= 0) {
+        if (error) *error = "Kein Video";
+        return false;
+    }
+    VideoReader r;
+    if (!r.open(input)) {
+        if (error) *error = "Video nicht lesbar";
+        return false;
+    }
+    const double k = std::min(1.0, static_cast<double>(maxHeight) / a.height);
+    ExportSettings s;
+    s.path = output;
+    s.width = std::max(2, static_cast<int>(std::lround(a.width * k)) & ~1);
+    s.height = std::max(2, static_cast<int>(std::lround(a.height * k)) & ~1);
+    const double fps = a.fps > 1 ? a.fps : 30.0;
+    s.fpsNum = static_cast<int>(std::lround(fps * 1000));
+    s.fpsDen = 1000;
+    s.audio = false;
+    s.codec = ExportSettings::Codec::H264;
+    s.quality = 1;   // zügig
+    s.gop = 12;      // kurze GOP: schnelles Springen
+    Exporter e;
+    if (!e.open(s, error)) return false;
+    std::vector<std::uint8_t> px;
+    const std::int64_t frames = static_cast<std::int64_t>(static_cast<double>(a.duration) / 1e6 * fps);
+    for (std::int64_t f = 0; f < frames; ++f) {
+        if (cancel && cancel->load()) {
+            if (error) *error = "Abgebrochen";
+            return false;
+        }
+        const TimeUs t = static_cast<TimeUs>(static_cast<double>(f) * 1e6 / fps);
+        if (!r.frameAt(t, s.width, s.height, px) || !e.writeVideoFrame(px.data())) {
+            if (f == 0) {
+                if (error) *error = "Bild nicht lesbar";
+                return false;
+            }
+            break;
+        }
+        if (progress && f % 10 == 0) progress(static_cast<double>(f) / static_cast<double>(std::max<std::int64_t>(1, frames)));
+    }
+    return e.finish(error);
+}
+
 }  // namespace loggx

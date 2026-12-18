@@ -86,6 +86,8 @@ public:
 
     void setProject(std::shared_ptr<const Project> project);
     void setTitleRasterizer(TitleRasterizer rasterizer) { m_titles = std::move(rasterizer); }
+    // Vorschau: Proxy-Dateien statt Originale lesen (Export nie)
+    void setUseProxies(bool on) { m_useProxies = on; }
     // Schreibt w*h*4 Bytes, deckend, schwarzer Hintergrund.
     void render(TimeUs t, int w, int h, std::vector<std::uint8_t>& rgba);
 
@@ -112,6 +114,7 @@ private:
 
     std::shared_ptr<const Project> m_project;
     std::map<std::string, std::unique_ptr<Source>> m_sources;   // nach Clip-id
+    bool m_useProxies = false;
     std::map<std::string, TitleCache> m_titleCache;             // nach Clip-id
     std::map<std::string, std::shared_ptr<Lut3D>> m_luts;       // nach Pfad
     TitleRasterizer m_titles;

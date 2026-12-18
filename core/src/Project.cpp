@@ -898,6 +898,7 @@ std::string Project::toJson(const std::string& baseDir) const {
                    {"fps", a.fps},       {"hasVideo", a.hasVideo}, {"hasAudio", a.hasAudio},
                    {"isStill", a.isStill}};
         if (!a.sourcePath.empty()) ja["sourcePath"] = a.sourcePath;
+        if (!a.proxy.empty()) ja["proxy"] = a.proxy;
         if (a.bpm > 0.0 || a.key >= 0)
             ja["analysis"] = {{"bpm", a.bpm}, {"firstBeat", a.firstBeat}, {"key", a.key}, {"minor", a.keyMinor}};
         if (!baseDir.empty()) {
@@ -989,6 +990,7 @@ bool Project::fromJson(const std::string& text, const std::string& baseDir, Proj
             a.name = ja.value("name", "");
             a.path = ja.value("path", "");
             a.sourcePath = ja.value("sourcePath", "");
+            a.proxy = ja.value("proxy", "");
             a.duration = ja.value("duration", TimeUs{0});
             a.width = ja.value("width", 0);
             a.height = ja.value("height", 0);

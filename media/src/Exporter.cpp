@@ -202,7 +202,7 @@ struct Exporter::Impl {
         c->pix_fmt = prores ? (s.codec == ExportSettings::Codec::ProRes4444 ? AV_PIX_FMT_YUVA444P10LE : AV_PIX_FMT_YUV422P10LE)
                             : pickPixelFormat(c, codec);
         c->bit_rate = prores ? 0 : s.videoBitrate;
-        c->gop_size = std::max(1, s.fpsNum / s.fpsDen) * 2;   // Keyframe alle 2 s
+        c->gop_size = s.gop > 0 ? s.gop : std::max(1, s.fpsNum / s.fpsDen) * 2;   // Keyframe alle 2 s
         // B-Bilder nur mit den Software-Encodern: die Hardware-Encoder liefern damit je
         // nach Treiber uneinheitliche Zeitstempel.
         c->max_b_frames =

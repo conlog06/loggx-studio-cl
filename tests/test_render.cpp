@@ -300,6 +300,26 @@ void testHdrSources(const fs::path& dir) {
     CHECK(at(w / 8) >= 245 && at(w * 7 / 8) >= 232);
 }
 
+// Proxy: kleine Kopie mit gleichem Bild, Compositor nutzt sie nur in der Vorschau
+void testProxy(const fs::path& dir) {
+    const std::string src = (dir / "proxy_src.mp4").string(), px = (dir / "proxy.mp4").string();
+    if (!makeSource(src)) return;
+    double last = 0;
+    std::string error;
+    CHECK(makeProxy(src, px, 90, [&](double p) { last = p; }, nullptr, &error));
+    MediaAsset a, b;
+    CHECK(probeMedia(src, a) && probeMedia(px, b));
+    std::printf("Proxy: %dx%d → %dx%d, %.2f s → %.2f s %s\n", a.width, a.height, b.width, b.height, a.duration / 1e6, b.duration / 1e6, error.c_str());
+    CHECK(b.height == 90 && std::abs(static_cast<double>(b.duration - a.duration)) < 100'000 && !b.hasAudio && last > 0.8);
+    // gleiche Farbe an derselben Stelle (Sekunde 5 = grün)
+    VideoReader r;
+    std::vector<std::uint8_t> p1, p2;
+    CHECK(r.open(px) && r.frameAt(5'500'000, 16, 9, p1));
+    VideoReader o;
+    CHECK(o.open(src) && o.frameAt(5'500'000, 16, 9, p2));
+    if (!p1.empty() && !p2.empty()) CHECK(std::abs(p1[1] - p2[1]) < 20 && std::abs(p1[0] - p2[0]) < 20);
+}
+
 // HLS: zwei TS-Segmente + Liste → MP4 ohne Neukodieren
 void testHls(const fs::path& dir) {
     const fs::path hls = dir / "hls";
@@ -793,6 +813,7 @@ int main() {
     testProRes(dir);
     testHdr(dir);
     testHls(dir);
+    testProxy(dir);
     testHdrSources(dir);
     testAv1(dir);
     testRaw(dir);

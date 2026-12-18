@@ -34,6 +34,12 @@ void PreviewWorker::request(std::shared_ptr<const Project> project, TimeUs time,
     m_wake.notify_one();
 }
 
+namespace {
+std::atomic<bool> g_previewProxies{true};
+}
+void PreviewWorker::setUseProxies(bool on) { g_previewProxies = on; }
+bool PreviewWorker::useProxies() { return g_previewProxies; }
+
 void PreviewWorker::run() {
     Compositor compositor;
     compositor.setTitleRasterizer(qtTitleRasterizer());
@@ -66,6 +72,7 @@ void PreviewWorker::run() {
             current = project;
             compositor.setProject(current);
         }
+        compositor.setUseProxies(g_previewProxies);
 
         QElapsedTimer timer;
         timer.start();

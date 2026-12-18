@@ -115,6 +115,7 @@ struct ExportSettings {
     std::string masteringReference;  // bei 4: Referenz-Track (Klang und Lautheit angleichen)
     // Leer = automatisch (Software-Encoder, sonst Hardware-Encoder).
     std::string videoEncoder;
+    int gop = 0;                     // Abstand der Schlüsselbilder (0 = alle 2 s)
 };
 
 // Für die Systeminfo: FFmpeg-Version und verfügbare Encoder.
@@ -127,6 +128,10 @@ void setRawCacheDir(const std::string& dir);
 std::string developRaw(const std::string& path, std::string* error = nullptr);
 
 std::vector<std::string> availableEncoders();
+
+// ---- Proxy: kleine Schnittkopie (H.264, maxHeight Zeilen, kurze GOP, ohne Ton)
+bool makeProxy(const std::string& input, const std::string& output, int maxHeight = 540, const std::function<void(double)>& progress = {},
+               const std::atomic<bool>* cancel = nullptr, std::string* error = nullptr);
 
 // ---- HLS (.m3u8): Video-/Audio-Streams als Datei oder Adresse
 // true, wenn die Datei/Adresse eine HLS-Liste ist (#EXT-X-… bzw. .m3u8-URL)
