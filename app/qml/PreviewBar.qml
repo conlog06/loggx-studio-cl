@@ -68,6 +68,31 @@ Rectangle {
                 ToolTip.delay: 500
             }
         }
+        Button {
+            visible: (root.mc.angles || []).length > 1
+            text: qsTr("Nach Sprecher")
+            icon.name: "sparkles"
+            flat: true
+            enabled: !app.working
+            onClicked: speakerMenu.open()
+            ToolTip.visible: hovered
+            ToolTip.text: qsTr("Automatisch auf die Kamera schneiden, deren Person gerade spricht")
+            Menu {
+                id: speakerMenu
+                MenuItem { text: qsTr("Nur Sprecher (min. 2 s)"); onTriggered: app.autoSwitchMulticam(2.0, -1) }
+                MenuItem { text: qsTr("Ruhiger (min. 4 s)"); onTriggered: app.autoSwitchMulticam(4.0, -1) }
+                MenuSeparator {}
+                Repeater {
+                    model: root.mc.angles || []
+                    MenuItem {
+                        required property int index
+                        required property var modelData
+                        text: qsTr("Mit Totale: %1").arg(modelData.name)
+                        onTriggered: app.autoSwitchMulticam(2.5, index)
+                    }
+                }
+            }
+        }
         Item { Layout.fillWidth: true }
     }
 

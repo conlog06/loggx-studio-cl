@@ -302,6 +302,9 @@ public:
     // Multicam: Videos über den Ton synchronisieren und als Gruppe anlegen
     Q_INVOKABLE bool createMulticam(const QStringList& assetIds);
     Q_INVOKABLE bool switchAngle(int angle);            // ab Abspielkopf (auch beim Abspielen)
+    // Automatisch auf die Kamera schneiden, deren Person gerade spricht
+    Q_INVOKABLE bool autoSwitchMulticam(double minShotSec, int wideAngle);
+    Q_INVOKABLE QStringList multicamAngleNames() const;   // der gewählten (sonst ersten) Gruppe
     QVariantMap multicam() const;
     // Audio-Plugins
     QVariantList availablePlugins() const;

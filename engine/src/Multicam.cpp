@@ -119,3 +119,118 @@ std::vector<AudioSyncResult> syncByAudio(const std::vector<std::string>& paths, 
 }
 
 }  // namespace loggx
+
+namespace loggx {
+
+std::vector<double> audioLevelsDb(const std::string& path, TimeUs from, TimeUs hop, std::size_t count) {
+    std::vector<double> out(count, -120.0);
+    AudioReader r;
+    constexpr int rate = 16000;
+    if (!r.open(path, rate)) return out;
+    if (from > 0) r.seek(from);
+    const std::size_t win = static_cast<std::size_t>(static_cast<double>(hop) / 1e6 * rate);
+    std::vector<float> buf(win * 2);
+    for (std::size_t i = 0; i < count; ++i) {
+        const std::size_t n = r.read(buf.data(), win);
+        if (n == 0) break;
+        double e = 0;
+        for (std::size_t k = 0; k < n; ++k) {
+            const double m = 0.5 * (buf[k * 2] + buf[k * 2 + 1]);
+            e += m * m;
+        }
+        out[i] = 10 * std::log10(e / static_cast<double>(n) + 1e-12);
+        if (n < win) break;
+    }
+    return out;
+}
+
+std::vector<SpeakerCut> speakerCuts(const std::vector<std::vector<double>>& L, const SpeakerCutOptions& o) {
+    std::vector<SpeakerCut> cuts;
+    const std::size_t cams = L.size();
+    if (cams == 0) return cuts;
+    std::size_t n = 0;
+    for (const auto& l : L) n = std::max(n, l.size());
+    // Je Kamera: Rauschboden (10 %) und Sprechpegel (90 %) aus den gültigen Werten
+    std::vector<double> floorDb(cams, -120), speechDb(cams, -120);
+    for (std::size_t c = 0; c < cams; ++c) {
+        std::vector<double> v;
+        for (double x : L[c])
+            if (x > -119) v.push_back(x);
+        if (v.size() < 10) continue;
+        std::sort(v.begin(), v.end());
+        floorDb[c] = v[v.size() / 10];
+        speechDb[c] = v[v.size() * 9 / 10];
+    }
+    // Wer spricht? (−1 = niemand/unklar); über 0,5 s geglättet
+    std::vector<int> who(n, -1);
+    for (std::size_t i = 0; i < n; ++i) {
+        int best = -1;
+        double bestScore = -1e9, second = -1e9;
+        for (std::size_t c = 0; c < cams; ++c) {
+            if (i >= L[c].size() || L[c][i] < -119) continue;
+            // Lautstärke in einem kurzen Fenster (±2 Werte), damit Silbenpausen nicht stören
+            double e = 0;
+            int k = 0;
+            for (long d = -2; d <= 2; ++d) {
+                const long j = static_cast<long>(i) + d;
+                if (j < 0 || j >= static_cast<long>(L[c].size()) || L[c][static_cast<std::size_t>(j)] < -119) continue;
+                e += std::pow(10.0, L[c][static_cast<std::size_t>(j)] / 10);
+                ++k;
+            }
+            const double lvl = 10 * std::log10(e / std::max(1, k) + 1e-12);
+            if (lvl < floorDb[c] + 6.0) continue;                   // hier spricht niemand
+            const double score = lvl - speechDb[c];                 // relativ zum eigenen Sprechpegel
+            if (score > bestScore) {
+                second = bestScore;
+                bestScore = score;
+                best = static_cast<int>(c);
+            } else {
+                second = std::max(second, score);
+            }
+        }
+        if (best >= 0 && bestScore - second >= 2.0) who[i] = best;
+    }
+    const auto toUs = [&](std::size_t i) { return static_cast<TimeUs>(i) * o.hop; };
+    const std::size_t confirm = static_cast<std::size_t>(std::max<TimeUs>(1, o.confirm / o.hop));
+    const std::size_t minShot = static_cast<std::size_t>(std::max<TimeUs>(1, o.minShot / o.hop));
+    const std::size_t wideAfter = static_cast<std::size_t>(std::max<TimeUs>(1, o.wideAfter / o.hop));
+    // Start: wer als Erstes eindeutig spricht (sonst Totale bzw. Kamera 0)
+    int cur = o.wideAngle >= 0 ? o.wideAngle : 0;
+    for (std::size_t i = 0; i < n; ++i)
+        if (who[i] >= 0) {
+            cur = who[i];
+            break;
+        }
+    cuts.push_back({0, cur});
+    std::size_t shotStart = 0, unclear = 0;
+    for (std::size_t i = 0; i < n; ++i) {
+        unclear = who[i] < 0 || who[i] == cur ? (who[i] < 0 ? unclear + 1 : 0) : unclear;
+        if (i - shotStart < minShot) continue;
+        int next = -1;
+        std::size_t since = i;
+        // Neuer Sprecher, der seit „confirm“ fast durchgehend spricht?
+        if (who[i] >= 0 && who[i] != cur) {
+            std::size_t hits = 0, a = i + 1 >= confirm ? i + 1 - confirm : 0;
+            for (std::size_t j = a; j <= i; ++j) hits += who[j] == who[i] ? 1 : 0;
+            if (hits * 10 >= confirm * 7) {
+                next = who[i];
+                // Schnitt dort, wo er zu sprechen begann
+                since = a;
+                while (since < i && who[since] != next) ++since;
+            }
+        } else if (o.wideAngle >= 0 && cur != o.wideAngle && unclear >= wideAfter) {
+            next = o.wideAngle;
+            since = i + 1 - wideAfter / 2;
+        }
+        if (next >= 0) {
+            since = std::max(since, shotStart + minShot);
+            cuts.push_back({toUs(since), next});
+            cur = next;
+            shotStart = since;
+            unclear = 0;
+        }
+    }
+    return cuts;
+}
+
+}  // namespace loggx

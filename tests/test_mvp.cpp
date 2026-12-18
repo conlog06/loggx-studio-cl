@@ -1695,6 +1695,28 @@ void testSilences(const fs::path& dir) {
     }
 }
 
+// Multicam nach Sprecher: A spricht 0–5 s, B 5–12 s (A ruft bei 8 s kurz dazwischen), dann Stille
+void testSpeakerCuts() {
+    const std::size_t n = 200;   // 20 s à 100 ms
+    std::vector<std::vector<double>> L(3, std::vector<double>(n, -60.0));
+    for (std::size_t i = 0; i < n; ++i) {
+        const double t = static_cast<double>(i) / 10.0;
+        const bool a = t < 5.0 || (t >= 8.0 && t < 8.3), b = t >= 5.0 && t < 12.0;
+        // Silbenpausen
+        const bool syl = (i % 4) != 3;
+        if (a && syl) L[0][i] = -20, L[1][i] = std::max(L[1][i], -32.0);
+        if (b && syl) L[1][i] = -21, L[0][i] = std::max(L[0][i], -33.0);
+        L[2][i] = -120;   // Totale ohne Ton
+    }
+    auto cuts = speakerCuts(L);
+    for (const auto& c : cuts) std::printf("Sprecher-Schnitt %.1f s → Kamera %d\n", c.t / 1e6, c.angle);
+    CHECK(cuts.size() == 2 && cuts[0].angle == 0 && cuts[1].angle == 1 && std::abs(cuts[1].t / 1e6 - 5.0) < 0.35);
+    SpeakerCutOptions o;
+    o.wideAngle = 2;
+    cuts = speakerCuts(L, o);
+    CHECK(cuts.size() == 3 && cuts[2].angle == 2 && cuts[2].t > 12'000'000 && cuts[2].t < 17'000'000);
+}
+
 // Stimme verbessern: „Sprache“ (Obertöne in Silben) + Rauschen + Brummen
 void testVoiceEnhance() {
     constexpr int rate = 48000;
@@ -1920,6 +1942,7 @@ int main() {
     testMastering();
     testMulticam();
     testVoiceEnhance();
+    testSpeakerCuts();
     testDjTransitions();
     testDemucs();
     testCaptions();

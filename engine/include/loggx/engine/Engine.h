@@ -166,6 +166,24 @@ struct AudioSyncResult {
 std::vector<AudioSyncResult> syncByAudio(const std::vector<std::string>& paths, TimeUs maxDuration = 10 * 60 * 1'000'000LL,
                                          const std::function<bool(double)>& progress = {});
 
+// Multicam nach Sprecher: je Kamera die Lautstärke (dB, Fenster hop) in Gruppenzeit;
+// −120 = keine Aufnahme. Gewählt wird die Kamera, deren Mikrofon im Verhältnis zu
+// ihrem eigenen Sprechpegel am lautesten ist (wer nah dran spricht).
+struct SpeakerCut {
+    TimeUs t = 0;
+    int angle = 0;
+};
+struct SpeakerCutOptions {
+    TimeUs hop = 100'000;
+    TimeUs minShot = 2'000'000;    // kürzeste Einstellung
+    TimeUs confirm = 600'000;      // so lange muss jemand sprechen, bevor geschnitten wird
+    int wideAngle = -1;            // Totale bei Durcheinander/Stille (−1 = aus)
+    TimeUs wideAfter = 4'000'000;  // nach so langer Unklarheit auf die Totale
+};
+std::vector<SpeakerCut> speakerCuts(const std::vector<std::vector<double>>& levelsDb, const SpeakerCutOptions& options = {});
+// Lautstärke-Verlauf einer Datei ab Quellzeit from (dB je hop), count Werte
+std::vector<double> audioLevelsDb(const std::string& path, TimeUs from, TimeUs hop, std::size_t count);
+
 // Prüft, ob eine .cube-Datei als 3D-LUT lesbar ist.
 bool validateLut(const std::string& path, std::string* error = nullptr);
 

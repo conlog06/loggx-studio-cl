@@ -257,6 +257,77 @@ bool AppController::separateSelected(bool keepVocals, int method) {
     return true;
 }
 
+namespace {
+const MulticamGroup* currentGroup(const Project& p, const QString& selected) {
+    const Clip* c = selected.isEmpty() ? nullptr : p.findClip(selected.toStdString());
+    if (c && !c->multicam.empty()) return p.findMulticam(c->multicam);
+    return p.multicams.empty() ? nullptr : &p.multicams.front();
+}
+}  // namespace
+
+QStringList AppController::multicamAngleNames() const {
+    QStringList out;
+    if (const MulticamGroup* g = currentGroup(m_project, m_selected))
+        for (const MulticamAngle& a : g->angles) out << qstr(a.name);
+    return out;
+}
+
+bool AppController::autoSwitchMulticam(double minShotSec, int wideAngle) {
+    if (working()) return false;
+    const MulticamGroup* g = currentGroup(m_project, m_selected);
+    if (!g || g->angles.size() < 2) {
+        setStatus(tr("Erst eine Multicam mit mindestens zwei Kameras anlegen"));
+        return false;
+    }
+    struct Cam {
+        std::string path;
+        TimeUs offset, duration;
+        bool audio;
+    };
+    std::vector<Cam> cams;
+    TimeUs length = 0;
+    for (const MulticamAngle& a : g->angles) {
+        const MediaAsset* asset = m_project.findAsset(a.assetId);
+        cams.push_back({asset ? asset->path : std::string(), a.offset, asset ? asset->duration : 0, asset && asset->hasAudio});
+        length = std::max(length, a.offset + (asset ? asset->duration : 0));
+    }
+    const std::string groupId = g->id;
+    const TimeUs groupStart = g->start;
+    SpeakerCutOptions opt;
+    opt.minShot = static_cast<TimeUs>(std::clamp(minShotSec, 0.5, 30.0) * kSecond);
+    opt.wideAngle = wideAngle >= 0 && wideAngle < static_cast<int>(cams.size()) ? wideAngle : -1;
+    auto cuts = std::make_shared<std::vector<SpeakerCut>>();
+    runTask(tr("Sprecher werden erkannt …"),
+            [cams, length, opt, cuts](const std::function<void(double)>& progress, const std::atomic<bool>& cancel) {
+                const std::size_t n = static_cast<std::size_t>(length / opt.hop) + 1;
+                std::vector<std::vector<double>> levels(cams.size(), std::vector<double>(n, -120.0));
+                for (std::size_t c = 0; c < cams.size() && !cancel.load(); ++c) {
+                    // Die Totale (ohne eigenes Mikrofon-Gewicht) zählt nicht als Sprecher
+                    if (!cams[c].audio || static_cast<int>(c) == opt.wideAngle) continue;
+                    const TimeUs from = std::max<TimeUs>(0, -cams[c].offset);
+                    const std::size_t at = static_cast<std::size_t>(std::max<TimeUs>(0, cams[c].offset) / opt.hop);
+                    const std::size_t count = static_cast<std::size_t>((cams[c].duration - from) / opt.hop);
+                    const auto l = audioLevelsDb(cams[c].path, from, opt.hop, count);
+                    for (std::size_t i = 0; i < l.size() && at + i < n; ++i) levels[c][at + i] = l[i];
+                    progress(static_cast<double>(c + 1) / static_cast<double>(cams.size()));
+                }
+                *cuts = speakerCuts(levels, opt);
+            },
+            [this, cuts, groupId, groupStart] {
+                if (cuts->empty()) {
+                    setStatus(tr("Keine Sprecher erkannt"));
+                    return;
+                }
+                int done = 0;
+                apply([&](Project& p) {
+                    for (const SpeakerCut& c : *cuts) done += p.switchAngle(groupId, c.angle, groupStart + c.t) ? 1 : 0;
+                    return done > 0;
+                });
+                setStatus(tr("Multicam nach Sprecher geschnitten: %1 Schnitte").arg(std::max(0, done - 1)));
+            });
+    return true;
+}
+
 bool AppController::enhanceVoiceSelected(int strength) {
     if (working()) return false;
     const Clip* c = m_selected.isEmpty() ? nullptr : m_project.findClip(str(m_selected));

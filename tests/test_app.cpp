@@ -573,6 +573,58 @@ int main(int argc, char** argv) {
         v.undo();
         v.undo();
         CHECK(v.subtitleCount() == 0);
+        // Multicam nach Sprecher: zwei Kameras, A spricht 0–5 s, B 5–10 s (Übersprechen −12 dB)
+        {
+            auto cam = [&](const QString& path, bool isA) {
+                loggx::ExportSettings es;
+                es.path = path.toStdString();
+                es.width = 320;
+                es.height = 180;
+                es.fpsNum = 25;
+                loggx::Exporter e;
+                if (!e.open(es)) return false;
+                std::vector<std::uint8_t> img(320u * 180 * 4, 255);
+                for (std::size_t i = 0; i < img.size(); i += 4) img[i + (isA ? 2 : 0)] = 0;
+                std::uint32_t seed = 3;
+                for (int f = 0; f < 250; ++f) {
+                    std::vector<float> au(1920 * 2);
+                    for (int k = 0; k < 1920; ++k) {
+                        const double t = (f * 1920 + k) / 48000.0;
+                        const bool aSpeaks = t < 5.0, syl = std::fmod(t, 0.4) < 0.28;
+                        const double near = (aSpeaks == isA) ? 1.0 : 0.25;
+                        // Silben mit eigenem Klang je Sprecher, dazu gemeinsames Rauschen (für die Synchronisierung)
+                        seed = seed * 1664525u + 1013904223u;
+                        const double v = (syl ? 0.25 * near * std::sin(2 * 3.14159265 * (aSpeaks ? 180 : 230) * t) : 0.0)
+                                         + 0.004 * ((seed >> 9) / 8388608.0 - 1.0);
+                        au[static_cast<std::size_t>(k) * 2] = au[static_cast<std::size_t>(k) * 2 + 1] = static_cast<float>(v);
+                    }
+                    if (!e.writeVideoFrame(img.data()) || !e.writeAudio(au.data(), 1920)) return false;
+                }
+                return e.finish();
+            };
+            const QString ca = dir.filePath("camA.mp4"), cb = dir.filePath("camB.mp4");
+            CHECK(cam(ca, true) && cam(cb, false));
+            AppController q;
+            q.newFromTemplate(false, 1280, 720, 25, 120);
+            q.importMedia({QUrl::fromLocalFile(ca), QUrl::fromLocalFile(cb)});
+            CHECK(waitFor([&] { return q.assets().size() == 2; }, 10000));
+            QStringList ids;
+            for (const QVariant& v : q.assets()) ids << v.toMap().value("id").toString();
+            CHECK(q.createMulticam(ids));
+            CHECK(waitFor([&] { return !q.working() && !q.project().multicams.empty(); }, 30000));
+            CHECK(q.multicamAngleNames().size() == 2);
+            CHECK(q.autoSwitchMulticam(2.0, -1));
+            CHECK(waitFor([&] { return !q.working(); }, 30000));
+            const auto* g = q.project().multicams.empty() ? nullptr : &q.project().multicams.front();
+            const auto* pt = g ? q.project().findTrack(g->programTrack) : nullptr;
+            QStringList shots;
+            if (pt)
+                for (const auto& c : pt->clips) shots << QStringLiteral("%1@%2").arg(c.angle).arg(c.start / 1e6, 0, 'f', 1);
+            std::printf("Sprecher-Multicam: %s (%s)\n", qPrintable(shots.join(", ")), qPrintable(q.status()));
+            CHECK(pt && pt->clips.size() == 2 && pt->clips[0].angle == 0 && pt->clips[1].angle == 1 &&
+                  std::abs(pt->clips[1].start / 1e6 - 5.0) < 0.4);
+            q.discardRecovery();
+        }
         // Latenzausgleich der Aufnahme: schon gelieferte Frames + Latenz
         CHECK(std::abs(AppController::micOffsetSeconds(4800, 48000, 0.12) - 0.22) < 1e-9);
         // Pausen entfernen: Ton mit 1,2 s Pause in der Mitte
