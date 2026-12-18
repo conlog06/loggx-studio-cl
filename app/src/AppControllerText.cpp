@@ -2,6 +2,14 @@
 #include <algorithm>
 
 #include <QDir>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QNetworkAccessManager>
+#include <QNetworkProxy>
+#include <QNetworkReply>
+#include <QSettings>
+#include <QTimer>
 #include <QFileInfo>
 #include <QStandardPaths>
 
@@ -241,5 +249,99 @@ bool AppController::openShort(const QString& path, bool vertical, bool subtitles
     if (!openProjectFile(path)) return false;
     if (subtitles) subtitlesFromTranscript(1);
     if (vertical) autoReframe(m_project.width, m_project.height, false, 1);
+    return true;
+}
+
+// ------------------------------------------------------------ Übersetzen (DeepL)
+
+QString AppController::deeplKey() const { return QSettings().value(QStringLiteral("translate/deeplKey")).toString(); }
+void AppController::setDeeplKey(const QString& key) { QSettings().setValue(QStringLiteral("translate/deeplKey"), key.trimmed()); }
+
+namespace {
+// Lange Zeilen wieder auf zwei Zeilen umbrechen (an der Leerstelle nahe der Mitte)
+QString rewrap(QString t, int maxChars) {
+    t = t.simplified();
+    if (t.size() <= maxChars) return t;
+    const int mid = static_cast<int>(t.size() / 2);
+    int best = -1;
+    for (int d = 0; d < mid; ++d) {
+        if (mid + d < t.size() && t[mid + d] == QLatin1Char(' ')) { best = mid + d; break; }
+        if (mid - d > 0 && t[mid - d] == QLatin1Char(' ')) { best = mid - d; break; }
+    }
+    if (best < 0) return t;
+    return t.left(best) + QLatin1Char('\n') + t.mid(best + 1);
+}
+}  // namespace
+
+bool AppController::translateSubtitles(const QString& targetLang) {
+    const QString key = deeplKey();
+    if (key.isEmpty()) {
+        setStatus(tr("Für die Übersetzung einen DeepL-API-Schlüssel eintragen (kostenlos bei deepl.com/pro-api)"));
+        return false;
+    }
+    // Untertitel-Clips (Spur „Untertitel“) in Zeitfolge
+    struct Item {
+        std::string clipId;
+        QString text;
+    };
+    auto items = std::make_shared<std::vector<Item>>();
+    for (const Track& t : m_project.tracks)
+        if (t.name == "Untertitel")
+            for (const Clip& c : t.clips)
+                if (c.kind == ClipKind::Title) items->push_back({c.id, qstr(c.title.text).replace(QLatin1Char('\n'), QLatin1Char(' '))});
+    if (items->empty()) {
+        setStatus(tr("Keine Untertitel im Projekt"));
+        return false;
+    }
+    if (!m_translateNet) m_translateNet = new QNetworkAccessManager(this);
+    // Kostenlose Schlüssel enden auf „:fx“ und haben einen eigenen Server
+    QString endpoint = qEnvironmentVariable("LOGGX_DEEPL_URL");   // Tests: eigener Server
+    if (!endpoint.isEmpty()) m_translateNet->setProxy(QNetworkProxy::NoProxy);
+    if (endpoint.isEmpty())
+        endpoint = key.endsWith(QStringLiteral(":fx")) ? QStringLiteral("https://api-free.deepl.com/v2/translate")
+                                                       : QStringLiteral("https://api.deepl.com/v2/translate");
+    auto results = std::make_shared<QStringList>();
+    auto sendBatch = std::make_shared<std::function<void(int)>>();
+    const QString target = targetLang.toUpper();
+    setStatus(tr("Untertitel werden übersetzt …"));
+    *sendBatch = [this, items, results, sendBatch, endpoint, key, target](int from) {
+        if (from >= static_cast<int>(items->size())) {
+            // fertig: Texte einsetzen
+            const int maxChars = m_project.height > m_project.width ? 22 : 42;
+            apply([&](Project& p) {
+                for (std::size_t i = 0; i < items->size() && i < static_cast<std::size_t>(results->size()); ++i)
+                    if (Clip* c = p.findClip((*items)[i].clipId)) c->title.text = str(rewrap((*results)[static_cast<qsizetype>(i)], maxChars));
+                return true;
+            });
+            m_lastSegments.clear();   // Wortzeiten passen nicht mehr zur Übersetzung
+            setStatus(tr("%1 Untertitel übersetzt (%2)").arg(results->size()).arg(target));
+            QTimer::singleShot(0, this, [sendBatch] { *sendBatch = nullptr; });   // Kreis auflösen (nicht während des Aufrufs)
+            return;
+        }
+        QJsonArray texts;
+        const int to = std::min(from + 50, static_cast<int>(items->size()));
+        for (int i = from; i < to; ++i) texts.append((*items)[static_cast<std::size_t>(i)].text);
+        QJsonObject body{{QStringLiteral("text"), texts}, {QStringLiteral("target_lang"), target},
+                         {QStringLiteral("preserve_formatting"), true}};
+        QNetworkRequest req{QUrl(endpoint)};
+        req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+        req.setRawHeader("Authorization", "DeepL-Auth-Key " + key.toUtf8());
+        QNetworkReply* reply = m_translateNet->post(req, QJsonDocument(body).toJson(QJsonDocument::Compact));
+        connect(reply, &QNetworkReply::finished, this, [this, reply, results, sendBatch, to] {
+            reply->deleteLater();
+            const int code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            const QJsonArray tr = QJsonDocument::fromJson(reply->readAll()).object().value(QStringLiteral("translations")).toArray();
+            if (reply->error() != QNetworkReply::NoError || tr.isEmpty()) {
+                setStatus(code == 403 ? this->tr("DeepL: Schlüssel ungültig")
+                          : code == 456 ? this->tr("DeepL: Kontingent für diesen Monat aufgebraucht")
+                                        : this->tr("Übersetzung fehlgeschlagen: %1").arg(reply->errorString()));
+                *sendBatch = nullptr;
+                return;
+            }
+            for (const QJsonValue& v : tr) results->append(v.toObject().value(QStringLiteral("text")).toString());
+            (*sendBatch)(to);
+        });
+    };
+    (*sendBatch)(0);
     return true;
 }

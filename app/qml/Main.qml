@@ -556,12 +556,39 @@ ApplicationWindow {
             Item { width: 1 }
             CheckBox { id: subOnlySel; text: qsTr("Nur der gewählte Clip") }
             Item { width: 1 }
-            CheckBox { id: subTranslate; text: qsTr("Ins Englische übersetzen") }
+            CheckBox { id: subTranslate; text: qsTr("Ins Englische übersetzen (offline)") }
             Label {
                 Layout.columnSpan: 2
                 visible: app.subtitleCount > 0
                 color: Theme.faint
                 text: qsTr("Im Projekt: %1 Untertitel. Neu erstellen ersetzt sie.").arg(app.subtitleCount)
+            }
+            Label { text: qsTr("Übersetzen"); visible: app.subtitleCount > 0 }
+            RowLayout {
+                visible: app.subtitleCount > 0
+                spacing: 6
+                ComboBox {
+                    id: trLang
+                    implicitWidth: 150
+                    readonly property var codes: ["DE", "EN-US", "EN-GB", "ES", "FR", "IT", "PL", "TR", "NL", "PT-BR", "UK", "RU", "JA", "ZH", "AR"]
+                    model: ["Deutsch", "English (US)", "English (UK)", "Español", "Français", "Italiano", "Polski", "Türkçe", "Nederlands",
+                            "Português (BR)", "Українська", "Русский", "日本語", "中文", "العربية"]
+                }
+                TextField {
+                    id: deeplKeyField
+                    Layout.fillWidth: true
+                    echoMode: TextInput.Password
+                    placeholderText: qsTr("DeepL-API-Schlüssel (kostenlos)")
+                    Component.onCompleted: text = app.deeplKey()
+                    onEditingFinished: app.setDeeplKey(text)
+                }
+                Button {
+                    text: qsTr("Übersetzen")
+                    enabled: deeplKeyField.text.length > 10
+                    onClicked: { app.setDeeplKey(deeplKeyField.text); app.translateSubtitles(trLang.codes[trLang.currentIndex]) }
+                    ToolTip.visible: hovered
+                    ToolTip.text: qsTr("Ersetzt den Text der Untertitel (Strg+Z macht es rückgängig). Schlüssel: deepl.com/pro-api – kostenlos bis 500.000 Zeichen im Monat.")
+                }
             }
             RowLayout {
                 Layout.columnSpan: 2

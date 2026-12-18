@@ -385,6 +385,10 @@ public:
     Q_INVOKABLE bool openShort(const QString& path, bool vertical, bool subtitles);
     // Untertitel direkt aus dem Text-Schnitt-Transkript (ohne neue Erkennung)
     Q_INVOKABLE int subtitlesFromTranscript(int style);
+    // Untertitel per DeepL übersetzen (eigener API-Schlüssel); Stil und Zeiten bleiben
+    Q_INVOKABLE bool translateSubtitles(const QString& targetLang);
+    Q_INVOKABLE QString deeplKey() const;
+    Q_INVOKABLE void setDeeplKey(const QString& key);
     Q_INVOKABLE bool exportSubtitles(const QString& path);
     Q_INVOKABLE bool importSubtitles(const QString& path, int style = 0);
     // KI-Freistellung: 0 schnell (mitgeliefert), 1 Personen beste Qualität (Download)
@@ -574,6 +578,7 @@ private:
     bool cutTextRanges(const std::vector<loggx::TimeRange>& ranges, const QString& what);
     QVariantList m_highlights;
     QString m_masteringReference;
+    QNetworkAccessManager* m_translateNet = nullptr;
     double m_pendingHighlights[2] = {0, 0};   // nach der Texterkennung suchen (min, max)
     void computeHighlights(double minSec, double maxSec);
     QString m_status;

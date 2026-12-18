@@ -11,6 +11,11 @@
 #include <QGuiApplication>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QTemporaryDir>
 
 #include "TitleRenderer.h"
@@ -749,6 +754,46 @@ int main(int argc, char** argv) {
             if (!qgetenv("LOGGX_KEEP_TEXT").isEmpty()) v.saveProjectAs(QUrl::fromLocalFile(QStringLiteral("/tmp/text.lxproj")));
             v.undo();
             CHECK(v.textWords().size() == w.size() && std::abs(v.duration() - before) < 0.01);
+            // Untertitel übersetzen: kleiner Ersatz-Server statt DeepL (antwortet mit GROSSBUCHSTABEN)
+            {
+                QTcpServer server;
+                CHECK(server.listen(QHostAddress::LocalHost));
+                QByteArray seenAuth;
+                QObject::connect(&server, &QTcpServer::newConnection, [&] {
+                    QTcpSocket* sock = server.nextPendingConnection();
+                    auto buf = std::make_shared<QByteArray>();
+                    QObject::connect(sock, &QTcpSocket::readyRead, [sock, buf, &seenAuth] {
+                        buf->append(sock->readAll());
+                        const int head = buf->indexOf("\r\n\r\n");
+                        if (head < 0) return;
+                        const int lenAt = buf->toLower().indexOf("content-length:");
+                        const int len = lenAt >= 0 ? buf->mid(lenAt + 15, buf->indexOf("\r\n", lenAt) - lenAt - 15).trimmed().toInt() : 0;
+                        if (buf->size() < head + 4 + len) return;
+                        const int authAt = buf->indexOf("Authorization:");
+                        seenAuth = buf->mid(authAt + 14, buf->indexOf("\r\n", authAt) - authAt - 14).trimmed();
+                        const QJsonObject req = QJsonDocument::fromJson(buf->mid(head + 4, len)).object();
+                        QJsonArray out;
+                        for (const QJsonValue& t : req.value("text").toArray())
+                            out.append(QJsonObject{{"detected_source_language", "EN"}, {"text", t.toString().toUpper()}});
+                        const QByteArray body = QJsonDocument(QJsonObject{{"translations", out}}).toJson(QJsonDocument::Compact);
+                        sock->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + QByteArray::number(body.size()) +
+                                    "\r\nConnection: close\r\n\r\n" + body);
+                        sock->disconnectFromHost();
+                    });
+                });
+                qputenv("LOGGX_DEEPL_URL", QStringLiteral("http://127.0.0.1:%1/v2/translate").arg(server.serverPort()).toUtf8());
+                const QString oldKey = v.deeplKey();
+                v.setDeeplKey(QStringLiteral("test-key:fx"));
+                CHECK(v.subtitleCount() > 0 && v.translateSubtitles(QStringLiteral("de")));
+                CHECK(waitFor([&] { return v.status().contains(QStringLiteral("übersetzt (")) || v.status().contains(QStringLiteral("fehl")); }, 10000));
+                std::printf("Übersetzung: %s (Auth: %s)\n", qPrintable(v.status()), seenAuth.constData());
+                bool upper = false;
+                for (const auto& t : v.project().tracks)
+                    if (t.name == "Untertitel" && !t.clips.empty()) upper = QString::fromStdString(t.clips.front().title.text) == QString::fromStdString(t.clips.front().title.text).toUpper();
+                CHECK(upper && seenAuth == "DeepL-Auth-Key test-key:fx");
+                v.setDeeplKey(oldKey);
+                qunsetenv("LOGGX_DEEPL_URL");
+            }
             // Untertitel aus dem Text, Highlights + Short-Projekt
             CHECK(v.subtitlesFromTranscript(0) >= 2);
             CHECK(v.findHighlights(4, 12));
