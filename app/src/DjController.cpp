@@ -1,4 +1,5 @@
 #include "DjController.h"
+#include "LiveStreamer.h"
 
 #include <algorithm>
 #include <cmath>
@@ -173,6 +174,7 @@ DjController::DjController(AppController* app, QObject* parent) : QObject(parent
         emit tick();
         if (++m_frame % 4 == 0) emit decksChanged();
         if (m_writer) updateTracklist();
+        if (m_stream && m_frame % 5 == 0) updateStreamOverlay();
         // Sampler: abgelaufene Klänge melden
         bool samplerDirty = false;
         for (int i = 0; i < 8; ++i)
@@ -197,6 +199,7 @@ DjController::DjController(AppController* app, QObject* parent) : QObject(parent
 
 DjController::~DjController() {
     if (m_writer) stopRecording();
+    if (m_stream) stopStream();
     if (m_cancel) m_cancel->store(true);
     if (m_sink) m_sink->stop();
     if (m_cueSink) m_cueSink->stop();
@@ -1141,10 +1144,11 @@ bool DjController::startRecording() {
     m_writer = writer;
     m_tracklist.reset();
     ensureAudio();
-    m_mixer.setRecorder([this](const float* data, std::size_t frames) {
+    {
         std::lock_guard<std::mutex> lock(m_recMutex);
-        m_recBuffer.insert(m_recBuffer.end(), data, data + frames * 2);
-    });
+        m_recOn = true;
+    }
+    updateTap();
     emit recordingChanged();
     setStatus(tr("Mitschnitt läuft"));
     return true;
@@ -1152,13 +1156,14 @@ bool DjController::startRecording() {
 
 QString DjController::stopRecording() {
     if (!m_writer) return {};
-    m_mixer.setRecorder(nullptr);
     {
         std::lock_guard<std::mutex> lock(m_recMutex);
+        m_recOn = false;
         if (!m_recBuffer.empty())
             m_writer->write(reinterpret_cast<const char*>(m_recBuffer.data()), static_cast<qint64>(m_recBuffer.size() * 4));
         m_recBuffer.clear();
     }
+    updateTap();
     const double seconds = recordSeconds();
     m_writer->finish();
     delete m_writer;
@@ -1200,6 +1205,127 @@ void DjController::updateTracklist() {
         const bool audible = t && m_mixer.playing(d) && m_mixer.fader(d) > 0.15 && side;
         m_tracklist.update(now, d, t ? t->path : std::string(), t ? t->title : std::string(), t ? t->artist : std::string(), audible);
     }
+}
+
+void DjController::updateTap() {
+    if (!m_writer && !m_stream) {
+        m_mixer.setRecorder(nullptr);
+        return;
+    }
+    m_mixer.setRecorder([this](const float* data, std::size_t frames) {
+        std::lock_guard<std::mutex> lock(m_recMutex);
+        if (m_recOn) m_recBuffer.insert(m_recBuffer.end(), data, data + frames * 2);
+        if (m_stream) m_stream->push(data, frames);
+    });
+}
+
+bool DjController::startStream(const QString& server, const QString& key, int quality, const QString& title) {
+    if (m_stream) return false;
+    QString url = server.trimmed();
+    if (url.isEmpty()) {
+        setStatus(tr("Server-Adresse fehlt"));
+        return false;
+    }
+    if (!key.trimmed().isEmpty()) url = url + (url.endsWith(QLatin1Char('/')) ? QString() : QStringLiteral("/")) + key.trimmed();
+    LiveStreamer::Settings s;
+    s.url = url;
+    s.sampleRate = m_mixer.sampleRate();
+    s.title = title.isEmpty() ? QStringLiteral("LXStudio DJ Set") : title;
+    if (quality == 1) {
+        s.width = 1920;
+        s.height = 1080;
+        s.videoKbps = 4500;
+    }
+    auto* st = new LiveStreamer(s, this);
+    connect(st, &LiveStreamer::failed, this, [this](const QString& error) {
+        setStatus(tr("Stream beendet: %1").arg(error));
+        stopStream();
+    });
+    ensureAudio();
+    {
+        std::lock_guard<std::mutex> lock(m_recMutex);
+        m_stream = st;
+    }
+    m_streamHistory.clear();
+    m_streamNowPath.clear();
+    updateStreamOverlay();
+    st->start();
+    updateTap();
+    emit streamingChanged();
+    setStatus(tr("Live-Stream gestartet"));
+    return true;
+}
+
+void DjController::stopStream() {
+    if (!m_stream) return;
+    LiveStreamer* st = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(m_recMutex);
+        st = m_stream;
+        m_stream = nullptr;
+    }
+    updateTap();
+    st->stop();
+    st->wait();
+    const double sec = st->seconds();
+    st->deleteLater();
+    emit streamingChanged();
+    setStatus(tr("Live-Stream beendet (%1:%2)").arg(static_cast<int>(sec) / 60).arg(static_cast<int>(sec) % 60, 2, 10, QLatin1Char('0')));
+}
+
+QVariantMap DjController::streamSettings() const {
+    QSettings s;
+    s.beginGroup(QStringLiteral("stream"));
+    return {{QStringLiteral("platform"), s.value(QStringLiteral("platform"), 0)},
+            {QStringLiteral("server"), s.value(QStringLiteral("server"))},
+            {QStringLiteral("title"), s.value(QStringLiteral("title"), QStringLiteral("LXStudio DJ Set"))},
+            {QStringLiteral("quality"), s.value(QStringLiteral("quality"), 0)},
+            {QStringLiteral("key"), s.value(QStringLiteral("key"))}};
+}
+
+void DjController::saveStreamSettings(const QVariantMap& m) {
+    QSettings s;
+    s.beginGroup(QStringLiteral("stream"));
+    for (const char* k : {"platform", "server", "title", "quality"}) s.setValue(QLatin1String(k), m.value(QLatin1String(k)));
+    // Stream-Schlüssel nur auf Wunsch speichern
+    if (m.value(QStringLiteral("rememberKey")).toBool()) s.setValue(QStringLiteral("key"), m.value(QStringLiteral("key")));
+    else s.remove(QStringLiteral("key"));
+}
+
+double DjController::streamSeconds() const { return m_stream ? m_stream->seconds() : 0.0; }
+
+void DjController::updateStreamOverlay() {
+    if (!m_stream) return;
+    // Was hört man gerade? Das lautere der spielenden Decks (Fader, Crossfader)
+    const double xf = m_mixer.crossfader();
+    int deck = -1;
+    double best = 0;
+    for (int d = 0; d < 2; ++d) {
+        if (!m_mixer.track(d) || !m_mixer.playing(d)) continue;
+        const double side = d == 0 ? std::clamp(1.0 - xf, 0.0, 1.0) : std::clamp(1.0 + xf, 0.0, 1.0);
+        const double v = m_mixer.fader(d) * side;
+        if (v > best) best = v, deck = d;
+    }
+    QString title, artist;
+    double bpm = 0;
+    if (deck >= 0) {
+        const auto t = m_mixer.track(deck);
+        title = qstr(t->title);
+        artist = qstr(t->artist);
+        bpm = m_mixer.currentBpm(deck);
+        const QString path = qstr(t->path);
+        if (path != m_streamNowPath) {
+            // vorheriger Titel wandert in „Zuvor“
+            if (!m_streamNowPath.isEmpty()) {
+                const Entry* e = entry(m_streamNowPath);
+                const QString line = e ? (e->artist.isEmpty() ? e->title : e->artist + QStringLiteral(" – ") + e->title) : QFileInfo(m_streamNowPath).completeBaseName();
+                m_streamHistory.prepend(line);
+                while (m_streamHistory.size() > 4) m_streamHistory.removeLast();
+            }
+            m_streamNowPath = path;
+        }
+    }
+    m_stream->setOverlay(title, artist, bpm, std::clamp(masterLevel() * 1.4, 0.0, 1.0), m_streamHistory);
 }
 
 QVariantList DjController::recordTracklist() const {

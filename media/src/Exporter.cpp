@@ -234,7 +234,8 @@ struct Exporter::Impl {
 
         AVDictionary* opts = nullptr;
         if (std::strcmp(name, "libx264") == 0 || std::strcmp(name, "libx265") == 0)
-            av_dict_set(&opts, "preset", "medium", 0);
+            av_dict_set(&opts, "preset", s.realtime ? "veryfast" : "medium", 0);
+        if (s.realtime && std::strcmp(name, "libx264") == 0) av_dict_set(&opts, "tune", "zerolatency", 0);
         // Über 4K (z. B. 8K) braucht der Lookahead sonst viele Gigabyte Speicher.
         const bool huge = static_cast<long long>(s.width) * s.height > 3840LL * 2160;
         if (std::strcmp(name, "libx264") == 0 && huge) {
@@ -427,7 +428,8 @@ bool Exporter::open(const ExportSettings& settings, std::string* error) {
         s.videoBitrate = defaultBitrate(s.width, s.height, static_cast<double>(s.fpsNum) / s.fpsDen,
                                         s.quality, hevc || s.codec == ExportSettings::Codec::AV1);
 
-    int rc = avformat_alloc_output_context2(&d->fmt, nullptr, nullptr, s.path.c_str());
+    if (s.path.find("://") != std::string::npos) avformat_network_init();
+    int rc = avformat_alloc_output_context2(&d->fmt, nullptr, s.container.empty() ? nullptr : s.container.c_str(), s.path.c_str());
     if (rc < 0 || !d->fmt) {
         if (error) *error = "Unbekanntes Ausgabeformat: " + ff::errorText(rc);
         return false;

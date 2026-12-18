@@ -20,6 +20,7 @@
 #include "MicRecorder.h"
 #include "ModelManager.h"
 #include "DjController.h"
+#include "LiveStreamer.h"
 #include "DjMidi.h"
 #include "Updater.h"
 #include <QCryptographicHash>
@@ -1106,6 +1107,38 @@ int main(int argc, char** argv) {
         dj.setSearch("");
         dj.setSortColumn(-2);
         CHECK(dj.library().size() == 1);
+        // Live-Stream (hier in eine FLV-Datei statt RTMP): Bild + Ton, Einblendung
+        {
+            const QImage f = LiveStreamer::renderFrame(640, 360, "Show", "Titel", "Interpret", 124.0, 0.7, {"A – Eins", "B – Zwei"}, 1.0);
+            CHECK(f.width() == 640 && f.pixelColor(10, 10).alpha() == 255);
+            const QString live = dir.filePath("live.flv");
+            CHECK(dj.startStream(live, QString(), 0, QStringLiteral("Test-Show")) && dj.streaming());
+            dj.stopStream();
+            CHECK(!dj.streaming());
+            // Streamer direkt (ohne Audiogerät): 3 s Ton einspeisen
+            LiveStreamer::Settings ls;
+            ls.url = dir.filePath("live2.flv");
+            ls.title = QStringLiteral("Test");
+            const QString target = qEnvironmentVariable("LOGGX_RTMP_TEST");   // z. B. rtmp://127.0.0.1:1935/live/test
+            if (!target.isEmpty()) ls.url = target;
+            LiveStreamer st(ls);
+            st.setOverlay("Titel", "Interpret", 124, 0.6, {"Vorher"});
+            st.start();
+            std::vector<float> tone(48000 * 2);
+            for (int k = 0; k < 3; ++k) {
+                for (std::size_t i = 0; i < 48000; ++i) tone[i * 2] = tone[i * 2 + 1] = 0.2f * static_cast<float>(std::sin(i * 0.05));
+                st.push(tone.data(), 48000);
+            }
+            CHECK(waitFor([&] { return st.seconds() >= 2.9; }, 20000));
+            st.stop();
+            st.wait();
+            if (target.isEmpty()) {
+                loggx::MediaAsset a;
+                CHECK(loggx::probeMedia(ls.url.toStdString(), a));
+                std::printf("Live-Stream (Datei): %dx%d, Ton %d, %.1f s\n", a.width, a.height, a.hasAudio ? 1 : 0, a.duration / 1e6);
+                CHECK(a.hasVideo && a.hasAudio && a.width == 1280 && std::abs(a.duration / 1e6 - 3.0) < 0.3);
+            }
+        }
         CHECK(dj.startRecording() && dj.recording());
         const QString mix = dj.stopRecording();
         CHECK(!mix.isEmpty() && QFile::exists(mix));

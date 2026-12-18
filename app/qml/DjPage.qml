@@ -15,6 +15,65 @@ Rectangle {
         if (active) app.pause()   // Projekt-Wiedergabe nicht gleichzeitig
     }
 
+    // Live-Stream
+    Dialog {
+        id: liveDialog
+        title: qsTr("Live streamen")
+        modal: true
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: 520
+        readonly property var servers: ["rtmp://live.twitch.tv/app", "rtmp://a.rtmp.youtube.com/live2", ""]
+        Timer { running: typeof showDialog !== "undefined" && showDialog === "live"; interval: 800; onTriggered: liveDialog.open() }
+        onAboutToShow: {
+            const s = dj.streamSettings()
+            platform.currentIndex = s.platform
+            server.text = s.platform === 2 ? (s.server || "") : servers[s.platform]
+            showTitle.text = s.title
+            quality.currentIndex = s.quality
+            streamKey.text = s.key || ""
+            remember.checked = (s.key || "") !== ""
+        }
+        footer: DialogButtonBox {
+            Button { text: qsTr("Live gehen"); highlighted: true; enabled: server.text.trim().length > 7 && (streamKey.text.trim().length > 0 || platform.currentIndex === 2); DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole }
+            Button { text: qsTr("Abbrechen"); DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+        }
+        onAccepted: {
+            dj.saveStreamSettings({ platform: platform.currentIndex, server: server.text, title: showTitle.text, quality: quality.currentIndex,
+                                    key: streamKey.text, rememberKey: remember.checked })
+            dj.startStream(server.text, streamKey.text, quality.currentIndex, showTitle.text)
+        }
+        contentItem: GridLayout {
+            columns: 2
+            columnSpacing: 12
+            rowSpacing: 8
+            Label { text: qsTr("Plattform") }
+            ComboBox {
+                id: platform
+                Layout.fillWidth: true
+                model: ["Twitch", "YouTube", qsTr("Eigener Server (RTMP)")]
+                onActivated: function (i) { if (i < 2) server.text = liveDialog.servers[i] }
+            }
+            Label { text: qsTr("Server") }
+            TextField { id: server; Layout.fillWidth: true; readOnly: platform.currentIndex < 2; placeholderText: "rtmp://…" }
+            Label { text: qsTr("Stream-Schlüssel") }
+            TextField { id: streamKey; Layout.fillWidth: true; echoMode: TextInput.Password; placeholderText: qsTr("aus dem Creator-/Studio-Dashboard") }
+            Item { width: 1 }
+            CheckBox { id: remember; text: qsTr("Schlüssel auf diesem Rechner merken") }
+            Label { text: qsTr("Name im Bild") }
+            TextField { id: showTitle; Layout.fillWidth: true }
+            Label { text: qsTr("Qualität") }
+            ComboBox { id: quality; Layout.fillWidth: true; model: [qsTr("720p · 3000 kbit/s (empfohlen)"), qsTr("1080p · 4500 kbit/s")] }
+            Label {
+                Layout.columnSpan: 2
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                color: Theme.dim
+                text: qsTr("Gesendet wird der Master-Mix mit einem Bild: jetzt laufender Titel, Tempo, Pegel und die letzten Titel. Läuft parallel zur Mix-Aufnahme. Den Schlüssel nie weitergeben. Achte auf die Musikrechte der Plattform.")
+            }
+        }
+    }
+
     FileDialog {
         id: addDialog
         title: qsTr("Musik zur DJ-Bibliothek hinzufügen")
@@ -369,6 +428,14 @@ Rectangle {
                 text: dj.recording ? qsTr("REC %1:%2").arg(Math.floor(dj.recordSeconds / 60)).arg(("0" + Math.floor(dj.recordSeconds % 60)).slice(-2)) : qsTr("Mix aufnehmen")
                 highlighted: dj.recording
                 onClicked: dj.recording ? dj.stopRecording() : dj.startRecording()
+            }
+            Button {
+                icon.name: "disc"
+                text: dj.streaming ? qsTr("LIVE %1:%2").arg(Math.floor(dj.streamSeconds / 60)).arg(("0" + Math.floor(dj.streamSeconds % 60)).slice(-2)) : qsTr("Live")
+                highlighted: dj.streaming
+                onClicked: dj.streaming ? dj.stopStream() : liveDialog.open()
+                ToolTip.visible: hovered
+                ToolTip.text: dj.streaming ? qsTr("Stream beenden") : qsTr("Live streamen (Twitch, YouTube, eigener Server)")
             }
             Divider { Layout.leftMargin: 6; Layout.rightMargin: 6 }
             // Effekt-Einheit

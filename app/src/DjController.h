@@ -21,6 +21,7 @@
 
 class AppController;
 class WavWriter;
+class LiveStreamer;
 
 class DjController : public QObject {
     Q_OBJECT
@@ -37,6 +38,8 @@ class DjController : public QObject {
     Q_PROPERTY(int fxTarget READ fxTarget NOTIFY mixerChanged)
     Q_PROPERTY(bool fxOn READ fxOn NOTIFY decksChanged)
     Q_PROPERTY(bool recording READ recording NOTIFY recordingChanged)
+    Q_PROPERTY(bool streaming READ streaming NOTIFY streamingChanged)
+    Q_PROPERTY(double streamSeconds READ streamSeconds NOTIFY decksChanged)
     Q_PROPERTY(double recordSeconds READ recordSeconds NOTIFY decksChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(bool working READ working NOTIFY workChanged)
@@ -260,6 +263,14 @@ public:
     double recordSeconds() const;
     Q_INVOKABLE bool startRecording();
     Q_INVOKABLE QString stopRecording();   // Pfad der WAV-Datei
+    // Live-Stream per RTMP (Twitch, YouTube, eigener Server). quality 0 = 720p/3000k, 1 = 1080p/4500k
+    Q_INVOKABLE bool startStream(const QString& server, const QString& key, int quality, const QString& title);
+    Q_INVOKABLE void stopStream();
+    // zuletzt genutzte Stream-Einstellungen {server, title, quality, key (nur wenn gemerkt)}
+    Q_INVOKABLE QVariantMap streamSettings() const;
+    Q_INVOKABLE void saveStreamSettings(const QVariantMap& settings);
+    bool streaming() const { return m_stream != nullptr; }
+    double streamSeconds() const;
     // Tracklist des letzten/laufenden Mitschnitts: {start, title, artist, path}
     Q_INVOKABLE QVariantList recordTracklist() const;
     // Playlists als M3U/M3U8: Import legt eine Playlist an (Dateien kommen in die Sammlung)
@@ -334,6 +345,7 @@ signals:
     void decksChanged();
     void mixerChanged();
     void recordingChanged();
+    void streamingChanged();
     void statusChanged();
     void workChanged();
     void tick();   // ~60 Hz für Wellenformen
@@ -483,6 +495,12 @@ private:
     std::vector<float> m_recBuffer;
     WavWriter* m_writer = nullptr;
     loggx::DjTracklist m_tracklist;
+    LiveStreamer* m_stream = nullptr;
+    bool m_recOn = false;               // unter m_recMutex
+    QStringList m_streamHistory;
+    QString m_streamNowPath;
+    void updateTap();                   // Ton-Abgriff für Aufnahme/Stream ein/aus
+    void updateStreamOverlay();
     void updateTracklist();
     QString m_recPath;
 };

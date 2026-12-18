@@ -116,6 +116,9 @@ struct ExportSettings {
     // Leer = automatisch (Software-Encoder, sonst Hardware-Encoder).
     std::string videoEncoder;
     int gop = 0;                     // Abstand der Schlüsselbilder (0 = alle 2 s)
+    // Live-Stream: Container erzwingen (z. B. "flv" für rtmp://…) und in Echtzeit kodieren
+    std::string container;
+    bool realtime = false;
 };
 
 // Für die Systeminfo: FFmpeg-Version und verfügbare Encoder.
