@@ -12,6 +12,7 @@ Item {
     signal subtitlesRequested()
     signal pausesRequested()
     signal duckRequested()
+    property int leftTab: 0   // 0 Medien, 1 Text
     signal openPage(int page)
 
     TimelineMenu {
@@ -44,11 +45,21 @@ Item {
                     spacing: 8
                     RowLayout {
                         Layout.fillWidth: true
-                        Label { text: qsTr("Medien"); font.bold: true; Layout.fillWidth: true }
-                        IconButton { iconName: "layers"; tip: qsTr("Multicam anlegen (mehrere Kameras über den Ton synchronisieren)"); onClicked: editRoot.multicamRequested() }
-                        Button { text: qsTr("Importieren"); icon.name: "import"; flat: true; onClicked: editRoot.importRequested() }
+                        spacing: 2
+                        Button { text: qsTr("Medien"); flat: leftTab !== 0; highlighted: leftTab === 0; onClicked: leftTab = 0 }
+                        Button { text: qsTr("Text"); flat: leftTab !== 1; highlighted: leftTab === 1; onClicked: leftTab = 1
+                                 ToolTip.visible: hovered; ToolTip.text: qsTr("Schneiden per Text: Wörter löschen = Video schneiden") }
+                        Item { Layout.fillWidth: true }
+                        IconButton { visible: leftTab === 0; iconName: "layers"; tip: qsTr("Multicam anlegen (mehrere Kameras über den Ton synchronisieren)"); onClicked: editRoot.multicamRequested() }
+                        IconButton { visible: leftTab === 0; iconName: "import"; tip: qsTr("Importieren"); onClicked: editRoot.importRequested() }
+                    }
+                    TextPanel {
+                        visible: leftTab === 1
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
                     }
                     ListView {
+                        visible: leftTab === 0
                         id: mediaList
                         Layout.fillWidth: true
                         Layout.fillHeight: true

@@ -652,6 +652,23 @@ int main(int argc, char** argv) {
             CHECK(waitFor([&] { return !v.working() && v.subtitleCount() > 0; }, 120000));
             std::printf("Untertitel aus jfk.wav: %d\n", v.subtitleCount());
             CHECK(v.subtitleCount() >= 6);
+            // Schneiden per Text: erkennen, einen Satzteil löschen, rückgängig
+            CHECK(v.transcribeForText(0, QStringLiteral("en")));
+            CHECK(waitFor([&] { return !v.working() && !v.textWords().isEmpty(); }, 120000));
+            const QVariantList w = v.textWords();
+            QStringList all;
+            for (const QVariant& x : w) all << x.toMap().value("text").toString();
+            std::printf("Text: %s\n", qPrintable(all.join(' ')));
+            const double before = v.duration();
+            CHECK(w.size() > 10 && v.cutTextWords(2, 4));
+            const QVariantList after = v.textWords();
+            std::printf("Text-Schnitt: %.2f s → %.2f s, %lld → %lld Wörter\n", before, v.duration(), static_cast<long long>(w.size()),
+                        static_cast<long long>(after.size()));
+            CHECK(after.size() == w.size() - 3 && v.duration() < before - 0.3);
+            CHECK(after.at(2).toMap().value("text") == w.at(5).toMap().value("text"));
+            if (!qgetenv("LOGGX_KEEP_TEXT").isEmpty()) v.saveProjectAs(QUrl::fromLocalFile(QStringLiteral("/tmp/text.lxproj")));
+            v.undo();
+            CHECK(v.textWords().size() == w.size() && std::abs(v.duration() - before) < 0.01);
         }
         v.discardRecovery();
     }

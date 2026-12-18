@@ -517,4 +517,47 @@ std::vector<Keyframe> duckingKeys(const std::vector<TimeRange>& speechIn, TimeUs
     return clean;
 }
 
+std::vector<PlacedWord> placeTextWords(const Project& project, const std::vector<TextWord>& words) {
+    std::vector<PlacedWord> out;
+    for (std::size_t i = 0; i < words.size(); ++i) {
+        const TextWord& w = words[i];
+        const TimeUs mid = (w.src0 + w.src1) / 2;
+        bool done = false;
+        for (const Track& t : project.tracks) {
+            for (const Clip& c : t.clips) {
+                if (c.kind != ClipKind::Media || c.assetId != w.assetId || !c.bgOf.empty()) continue;
+                const double speed = c.speed > 0 ? c.speed : 1.0;
+                const TimeUs srcEnd = c.in + static_cast<TimeUs>(static_cast<double>(c.duration) * speed);
+                if (mid < c.in || mid >= srcEnd) continue;
+                auto toTl = [&](TimeUs s) { return c.start + static_cast<TimeUs>(static_cast<double>(std::clamp(s, c.in, srcEnd) - c.in) / speed); };
+                out.push_back({static_cast<int>(i), toTl(w.src0), toTl(w.src1)});
+                done = true;
+                break;
+            }
+            if (done) break;
+        }
+    }
+    std::stable_sort(out.begin(), out.end(), [](const PlacedWord& a, const PlacedWord& b) { return a.start < b.start; });
+    return out;
+}
+
+TimeRange textCutRange(const std::vector<PlacedWord>& placed, int first, int last, bool tight) {
+    if (placed.empty()) return {};
+    first = std::clamp(first, 0, static_cast<int>(placed.size()) - 1);
+    last = std::clamp(last, first, static_cast<int>(placed.size()) - 1);
+    const TimeUs ws = placed[static_cast<std::size_t>(first)].start, we = placed[static_cast<std::size_t>(last)].end;
+    const TimeUs prevEnd = first > 0 ? placed[static_cast<std::size_t>(first - 1)].end : std::max<TimeUs>(0, ws - 250'000);
+    const bool hasNext = last + 1 < static_cast<int>(placed.size());
+    const TimeUs nextStart = hasNext ? placed[static_cast<std::size_t>(last + 1)].start : we + 150'000;
+    TimeUs a, b;
+    if (tight) {   // einzelnes Füllwort: nur das Wort, Pausen drumherum bleiben
+        a = std::max(prevEnd, ws - 30'000);
+        b = std::min(nextStart, we + 30'000);
+    } else {       // Satzteil: höchstens 0,25 s Pause davor stehen lassen, danach bis kurz vor das nächste Wort
+        a = prevEnd + std::min<TimeUs>(std::max<TimeUs>(0, ws - prevEnd), 250'000);
+        b = std::max(we, nextStart - 20'000);
+    }
+    return {a, std::max(a, b)};
+}
+
 }  // namespace loggx

@@ -880,6 +880,12 @@ std::string Project::toJson(const std::string& baseDir) const {
     j["name"] = name;
     j["video"] = {{"width", width}, {"height", height}, {"fpsNum", fpsNum}, {"fpsDen", fpsDen}};
     if (hdr) j["video"]["hdr"] = "hlg";
+    if (!transcript.empty()) {
+        // kompakt: [asset, text, von, bis, absatz]
+        json t = json::array();
+        for (const TextWord& w : transcript) t.push_back(json::array({w.assetId, w.text, w.src0, w.src1, w.paragraph ? 1 : 0}));
+        j["transcript"] = std::move(t);
+    }
     j["audio"] = {{"sampleRate", sampleRate}, {"masterGain", masterGain}};
     j["music"] = {{"bpm", bpm}, {"beatsPerBar", beatsPerBar}, {"beatOffset", beatOffset}};
     j["mode"] = mode == ProjectMode::Music ? "music" : "video";
@@ -959,6 +965,10 @@ bool Project::fromJson(const std::string& text, const std::string& baseDir, Proj
             p.fpsDen = v.value("fpsDen", p.fpsDen);
             p.hdr = v.value("hdr", std::string()) == "hlg";
         }
+        if (j.contains("transcript") && j["transcript"].is_array())
+            for (const auto& w : j["transcript"])
+                if (w.is_array() && w.size() >= 5)
+                    p.transcript.push_back({w[0].get<std::string>(), w[1].get<std::string>(), w[2].get<TimeUs>(), w[3].get<TimeUs>(), w[4].get<int>() != 0});
         if (j.contains("audio")) {
             p.sampleRate = j["audio"].value("sampleRate", p.sampleRate);
             p.masterGain = j["audio"].value("masterGain", 1.0);

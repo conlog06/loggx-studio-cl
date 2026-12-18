@@ -772,6 +772,8 @@ ApplicationWindow {
 
         MediaPage { onImportRequested: importDialog.open(); onMulticamRequested: multicamDialog.open(); onStreamRequested: streamDialog.open() }
         EditPage {
+            id: editPage
+            leftTab: showDialog === "text" ? 1 : 0
             onImportRequested: importDialog.open()
             onMulticamRequested: multicamDialog.open()
             onSubtitlesRequested: subtitleDialog.open()

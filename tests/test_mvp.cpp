@@ -1676,6 +1676,23 @@ void testSilences(const fs::path& dir) {
     CHECK(p.findClip(title)->start == 2'000'000);
     CHECK(p.duration() == before - 1'000'000);
     (void)clip;
+    // Schneiden per Text: Wörter in Quellzeit, Lage nach dem Schnitt neu bestimmt
+    {
+        const std::vector<TextWord> tw = {{asset, "eins", 200'000, 500'000, true}, {asset, "zwei", 1'300'000, 1'600'000, false},
+                                          {asset, "drei", 2'300'000, 2'600'000, false}, {asset, "vier", 3'000'000, 3'300'000, false}};
+        auto placed = placeTextWords(p, tw);
+        // „zwei“ lag im geschnittenen Bereich 1,1–2,1 s → fehlt; „drei“ rückt um 1 s vor
+        CHECK(placed.size() == 3 && placed[1].index == 2 && placed[1].start == 1'300'000);
+        const TimeRange r = textCutRange(placed, 1, 1);
+        std::printf("Text-Schnitt „drei“: %.2f–%.2f s\n", r.start / 1e6, r.end / 1e6);
+        CHECK(r.start == 750'000 && r.end == 1'980'000);
+        const TimeRange tight = textCutRange(placed, 1, 1, true);
+        CHECK(tight.start == 1'270'000 && tight.end == 1'630'000);
+        p.rippleDeleteRange(r.start, r.end);
+        placed = placeTextWords(p, tw);
+        CHECK(placed.size() == 2 && placed[1].index == 3);
+        CHECK(placed[1].start - placed[0].end < 1'000'000);   // kein großes Loch
+    }
 }
 
 void testMulticam() {

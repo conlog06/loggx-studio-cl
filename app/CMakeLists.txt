@@ -13,6 +13,7 @@ qt_add_executable(loggx-studio
   src/AppControllerMusic.cpp
   src/AppControllerTools.cpp
   src/AppControllerAudioTools.cpp
+  src/AppControllerText.cpp
   src/ModelManager.cpp src/ModelManager.h
   src/DjController.cpp src/DjController.h
   src/DjLibraryImport.cpp
@@ -29,6 +30,7 @@ qt_add_resources(loggx-studio "qml"
   FILES
     qml/Main.qml
     qml/EditPage.qml
+    qml/TextPanel.qml
     qml/MediaPage.qml
     qml/ExportPage.qml
     qml/Inspector.qml
@@ -151,6 +153,7 @@ if(LOGGX_BUILD_TESTS)
     src/AppControllerMusic.cpp
     src/AppControllerTools.cpp
     src/AppControllerAudioTools.cpp
+    src/AppControllerText.cpp
     src/ModelManager.cpp src/ModelManager.h
     src/DjController.cpp src/DjController.h
     src/DjLibraryImport.cpp

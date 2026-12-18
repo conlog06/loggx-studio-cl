@@ -233,6 +233,13 @@ struct MulticamGroup {
 std::string base64Encode(const std::string& data);
 std::string base64Decode(const std::string& text);
 
+// Schneiden per Text: ein erkanntes Wort in Quellzeit eines Mediums
+struct TextWord {
+    std::string assetId, text;
+    TimeUs src0 = 0, src1 = 0;   // im Quellmaterial
+    bool paragraph = false;      // beginnt einen neuen Absatz
+};
+
 struct Project {
     std::string name = "Unbenannt";
     int width = 1920;
@@ -247,6 +254,7 @@ struct Project {
     // Arbeitsfarbraum: false = SDR (BT.709), true = HDR (HLG, BT.2020) –
     // HDR-Material bleibt dann erhalten, SDR wird auf 75 % HLG gelegt (BT.2408)
     bool hdr = false;
+    std::vector<TextWord> transcript;   // Schneiden per Text
     TimeUs beatOffset = 0;       // Lage des ersten Schlags (Beat-Raster)
     std::vector<MediaAsset> assets;
     std::vector<Track> tracks;   // Reihenfolge = Anzeige von oben nach unten

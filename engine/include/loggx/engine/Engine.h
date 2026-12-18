@@ -370,6 +370,19 @@ std::vector<TimeRange> findSilences(const std::string& mediaPath, TimeUs from, T
 bool isFillerWord(const std::string& word);
 // Sprache = Gegenteil der Pausen (Bereiche im Quellmaterial)
 std::vector<TimeRange> speechRanges(const std::vector<TimeRange>& silences, TimeUs from, TimeUs to);
+
+// ---- Schneiden per Text: Wörter in Quellzeit je Medium, so überstehen sie
+// Schnitte und Rückgängig-Machen (die Lage wird jedes Mal neu bestimmt)
+struct PlacedWord {
+    int index = 0;               // in der Wortliste
+    TimeUs start = 0, end = 0;   // auf der Timeline
+};
+// Wörter, die noch auf der Timeline sind (sortiert nach Zeit); geschnittene fehlen
+std::vector<PlacedWord> placeTextWords(const Project& project, const std::vector<TextWord>& words);
+// Timeline-Bereich zum Löschen der platzierten Wörter first..last (Positionen in
+// placed): höchstens 0,25 s Pause davor bleiben, danach bis kurz vors nächste Wort.
+// tight: nur die Wörter selbst (±30 ms, z. B. für Füllwörter)
+TimeRange textCutRange(const std::vector<PlacedWord>& placed, int first, int last, bool tight = false);
 // Ducking: Lautstärke-Keyframes (gainDb, relativ zum Clip-Anfang) für einen Musikclip.
 // speech: Sprachbereiche auf der Timeline (sortiert). Kurze Lücken (< mergeGap)
 // werden überbrückt; vor der Sprache wird über attack abgesenkt, danach über release.

@@ -362,6 +362,12 @@ public:
     // alle Tonspuren außer „Aufnahme/Sprache/Stimme/Voice“), Sprache kommt von allen anderen Clips mit Ton
     Q_INVOKABLE bool autoDuck(const QVariantList& musicTracks, double duckDb, double attackSec, double releaseSec);
     Q_INVOKABLE QVariantList duckDefaultMusicTracks() const;
+    // Schneiden per Text: Ton erkennen, Wörter anzeigen, markierte Wörter rausschneiden
+    Q_INVOKABLE bool transcribeForText(int quality, const QString& language);
+    Q_INVOKABLE QVariantList textWords() const;   // [{i, text, start, end, para, filler}] – nur was noch auf der Timeline ist
+    Q_INVOKABLE bool cutTextWords(int first, int last);   // Positionen in textWords()
+    Q_INVOKABLE int cutFillerWords();
+    Q_INVOKABLE void clearTranscript();
     Q_INVOKABLE bool exportSubtitles(const QString& path);
     Q_INVOKABLE bool importSubtitles(const QString& path, int style = 0);
     // KI-Freistellung: 0 schnell (mitgeliefert), 1 Personen beste Qualität (Download)
@@ -540,6 +546,7 @@ private:
     QString m_filePath;
     bool m_dirty = false;
     QString m_selected;
+    bool cutTextRanges(const std::vector<loggx::TimeRange>& ranges, const QString& what);
     QString m_status;
 
     loggx::TimeUs m_position = 0;
