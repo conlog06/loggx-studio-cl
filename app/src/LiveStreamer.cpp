@@ -33,17 +33,32 @@ void LiveStreamer::setOverlay(const QString& now, const QString& artist, double 
 }
 
 QImage LiveStreamer::renderFrame(int w, int h, const QString& title, const QString& now, const QString& artist, double bpm, double level,
-                                 const QStringList& history, double t) {
+                                 const QStringList& history, double t, const QImage& background) {
     QImage img(w, h, QImage::Format_RGBA8888);
     QPainter p(&img);
     p.setRenderHint(QPainter::Antialiasing);
-    // langsam wandernder Verlauf
-    QLinearGradient g(0, 0, w, h);
-    const double a = 0.5 + 0.5 * std::sin(t * 0.15);
-    g.setColorAt(0, QColor::fromHsvF(std::fmod(0.62 + 0.05 * a, 1.0), 0.65, 0.22));
-    g.setColorAt(1, QColor::fromHsvF(std::fmod(0.78 + 0.05 * a, 1.0), 0.70, 0.10));
-    p.fillRect(img.rect(), g);
+    const bool video = !background.isNull();
+    if (video) {
+        // Musikvideo, darüber dunkle Verläufe oben/unten für die Schrift
+        p.drawImage(img.rect(), background);
+        QLinearGradient top(0, 0, 0, h * 0.35), bottom(0, h * 0.45, 0, h);
+        top.setColorAt(0, QColor(0, 0, 0, 170));
+        top.setColorAt(1, QColor(0, 0, 0, 0));
+        bottom.setColorAt(0, QColor(0, 0, 0, 0));
+        bottom.setColorAt(1, QColor(0, 0, 0, 200));
+        p.fillRect(QRectF(0, 0, w, h * 0.35), top);
+        p.fillRect(QRectF(0, h * 0.45, w, h * 0.55), bottom);
+    } else {
+        // langsam wandernder Verlauf
+        QLinearGradient g(0, 0, w, h);
+        const double a = 0.5 + 0.5 * std::sin(t * 0.15);
+        g.setColorAt(0, QColor::fromHsvF(std::fmod(0.62 + 0.05 * a, 1.0), 0.65, 0.22));
+        g.setColorAt(1, QColor::fromHsvF(std::fmod(0.78 + 0.05 * a, 1.0), 0.70, 0.10));
+        p.fillRect(img.rect(), g);
+    }
     const double s = h / 720.0;
+    // Mit Video: Titel unten statt in der Mitte, keine Balken
+    const double dy = video ? 230 * s : 0;
     auto font = [&](double px, bool bold) {
         QFont f;
         f.setPixelSize(std::max(8, static_cast<int>(px * s)));
@@ -63,23 +78,23 @@ QImage LiveStreamer::renderFrame(int w, int h, const QString& title, const QStri
     // Jetzt läuft
     p.setPen(QColor(154, 162, 177));
     p.setFont(font(22, false));
-    p.drawText(QRectF(60 * s, 230 * s, w - 120 * s, 32 * s), Qt::AlignLeft, QStringLiteral("JETZT LÄUFT"));
+    p.drawText(QRectF(60 * s, 230 * s + dy, w - 120 * s, 32 * s), Qt::AlignLeft, QStringLiteral("JETZT LÄUFT"));
     p.setPen(Qt::white);
     p.setFont(font(58, true));
     const QString shownTitle = now.isEmpty() ? QStringLiteral("–") : now;
-    p.drawText(QRectF(60 * s, 266 * s, w - 120 * s, 80 * s), Qt::AlignLeft | Qt::AlignVCenter,
+    p.drawText(QRectF(60 * s, 266 * s + dy, w - 120 * s, 80 * s), Qt::AlignLeft | Qt::AlignVCenter,
                QFontMetrics(p.font()).elidedText(shownTitle, Qt::ElideRight, static_cast<int>(w - 120 * s)));
     p.setPen(QColor(200, 205, 215));
     p.setFont(font(34, false));
-    p.drawText(QRectF(60 * s, 348 * s, w - 120 * s, 50 * s), Qt::AlignLeft | Qt::AlignVCenter,
+    p.drawText(QRectF(60 * s, 348 * s + dy, w - 120 * s, 50 * s), Qt::AlignLeft | Qt::AlignVCenter,
                QFontMetrics(p.font()).elidedText(artist, Qt::ElideRight, static_cast<int>(w - 120 * s)));
     if (bpm > 0) {
         p.setPen(QColor(91, 140, 255));
         p.setFont(font(26, true));
-        p.drawText(QRectF(60 * s, 404 * s, 300 * s, 40 * s), Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("%1 BPM").arg(bpm, 0, 'f', 1));
+        p.drawText(QRectF(60 * s, 404 * s + dy, 300 * s, 40 * s), Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("%1 BPM").arg(bpm, 0, 'f', 1));
     }
     // Pegel als Balken unten (mit Bewegung)
-    const int bars = 48;
+    const int bars = video ? 0 : 48;
     const double bw = (w - 120 * s) / bars;
     for (int i = 0; i < bars; ++i) {
         const double v = std::clamp(level * (0.55 + 0.45 * std::sin(i * 0.7 + t * 6.0 + std::sin(i * 1.3) * 2.0)), 0.02, 1.0);
@@ -152,7 +167,10 @@ void LiveStreamer::run() {
         }
         const double t = static_cast<double>(frames) / m_s.fps;
         // Hinkt der Encoder hinterher (> 1 s), das letzte Bild wiederverwenden
-        if (frame.isNull() || m_backlog < 1.0) frame = renderFrame(m_s.width, m_s.height, m_s.title, now, artist, bpm, level, history, t);
+        if (frame.isNull() || m_backlog < 1.0) {
+            const QImage bg = m_background ? m_background(m_s.width, m_s.height) : QImage();
+            frame = renderFrame(m_s.width, m_s.height, m_s.title, now, artist, bpm, level, history, t, bg);
+        }
         if (!e.writeAudio(chunk.data(), perFrame) || !e.writeVideoFrame(frame.constBits())) {
             emit failed(tr("Verbindung abgebrochen"));
             return;

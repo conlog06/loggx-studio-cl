@@ -8,6 +8,7 @@
 #include <QStringList>
 #include <QThread>
 #include <atomic>
+#include <functional>
 #include <deque>
 #include <vector>
 
@@ -28,11 +29,13 @@ public:
     // aus dem Hauptthread: was eingeblendet wird
     void setOverlay(const QString& now, const QString& artist, double bpm, double level, const QStringList& history);
     void stop() { m_stop = true; }
+    // Hintergrundbild (Video-DJ) aus dem Stream-Thread holen; leeres Bild = keins
+    void setBackground(std::function<QImage(int w, int h)> background) { m_background = std::move(background); }
     double seconds() const { return m_seconds.load(); }
     double backlogSeconds() const { return m_backlog.load(); }
     // Ein Bild der Einblendung (für Tests/Vorschau)
     static QImage renderFrame(int w, int h, const QString& title, const QString& now, const QString& artist, double bpm, double level,
-                              const QStringList& history, double t);
+                              const QStringList& history, double t, const QImage& background = QImage());
 signals:
     void failed(const QString& error);
 
@@ -48,4 +51,5 @@ private:
     double m_bpm = 0, m_level = 0;
     std::atomic<bool> m_stop{false};
     std::atomic<double> m_seconds{0}, m_backlog{0};
+    std::function<QImage(int, int)> m_background;
 };

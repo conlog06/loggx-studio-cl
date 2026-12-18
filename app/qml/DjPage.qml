@@ -15,6 +15,33 @@ Rectangle {
         if (active) app.pause()   // Projekt-Wiedergabe nicht gleichzeitig
     }
 
+    // Video-DJ: eigenes Fenster (Beamer, zweiter Bildschirm)
+    Window {
+        id: videoWindow
+        title: qsTr("LXStudio – Video")
+        width: 960
+        height: 540
+        color: "black"
+        visible: false
+        DjVideo {
+            id: videoView
+            anchors.fill: parent
+            controller: dj
+        }
+        Label {
+            anchors.centerIn: parent
+            visible: !videoView.hasVideo
+            color: "#9aa2b1"
+            horizontalAlignment: Text.AlignHCenter
+            text: qsTr("Kein Musikvideo in den Decks.\nVideos (MP4, MOV, MKV, WebM) einfach in die Bibliothek ziehen und laden.")
+        }
+        MouseArea {
+            anchors.fill: parent
+            onDoubleClicked: videoWindow.visibility = videoWindow.visibility === Window.FullScreen ? Window.Windowed : Window.FullScreen
+        }
+        Shortcut { sequence: "Esc"; onActivated: videoWindow.visibility = Window.Windowed }
+    }
+
     // Live-Stream
     Dialog {
         id: liveDialog
@@ -428,6 +455,16 @@ Rectangle {
                 text: dj.recording ? qsTr("REC %1:%2").arg(Math.floor(dj.recordSeconds / 60)).arg(("0" + Math.floor(dj.recordSeconds % 60)).slice(-2)) : qsTr("Mix aufnehmen")
                 highlighted: dj.recording
                 onClicked: dj.recording ? dj.stopRecording() : dj.startRecording()
+            }
+            Button {
+                icon.name: "film"
+                text: qsTr("Video")
+                checkable: true
+                checked: videoWindow.visible
+                highlighted: checked
+                onClicked: videoWindow.visible = checked
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("Video-Fenster: Musikvideos der Decks, gemischt mit Fader und Crossfader – auf den Beamer ziehen, Doppelklick = Vollbild")
             }
             Button {
                 icon.name: "disc"

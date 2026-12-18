@@ -1,4 +1,5 @@
 #include "DjController.h"
+#include "DjVideoMix.h"
 #include "LiveStreamer.h"
 
 #include <algorithm>
@@ -471,7 +472,8 @@ void DjController::importFiles(const QList<QUrl>& urls) {
         }
         static const QStringList audio = {QStringLiteral("mp3"), QStringLiteral("wav"), QStringLiteral("flac"), QStringLiteral("aiff"),
                                           QStringLiteral("aif"), QStringLiteral("m4a"), QStringLiteral("aac"), QStringLiteral("ogg"),
-                                          QStringLiteral("opus"), QStringLiteral("mp4"), QStringLiteral("mov"), QStringLiteral("mkv")};
+                                          QStringLiteral("opus"), QStringLiteral("mp4"), QStringLiteral("mov"), QStringLiteral("mkv"),
+                                          QStringLiteral("m4v"), QStringLiteral("webm"), QStringLiteral("avi")};
         if (!audio.contains(ext)) continue;
         const QString abs = info.absoluteFilePath();
         if (std::any_of(m_entries.begin(), m_entries.end(), [&](const Entry& e) { return e.path == abs; })) continue;
@@ -1237,6 +1239,13 @@ bool DjController::startStream(const QString& server, const QString& key, int qu
         s.videoKbps = 4500;
     }
     auto* st = new LiveStreamer(s, this);
+    // Video-DJ: Musikvideo als Hintergrund (eigene Decoder im Stream-Thread)
+    auto mix = std::make_shared<DjVideoMix>();
+    st->setBackground([mix, this](int w, int h) {
+        bool has = false;
+        QImage img = mix->render(m_mixer, w, h, &has);
+        return has ? img : QImage();
+    });
     connect(st, &LiveStreamer::failed, this, [this](const QString& error) {
         setStatus(tr("Stream beendet: %1").arg(error));
         stopStream();

@@ -16,6 +16,7 @@
 #include "DjController.h"
 #include "DjMidi.h"
 #include "Updater.h"
+#include "DjVideo.h"
 #include "DjWaveItem.h"
 #include "IconItem.h"
 #include "Items.h"
@@ -70,6 +71,7 @@ int main(int argc, char** argv) {
     qmlRegisterType<ScopeItem>("LoggX", 1, 0, "Scope");
     qmlRegisterType<IconItem>("LoggX", 1, 0, "Icon");
     qmlRegisterType<DjWaveItem>("LoggX", 1, 0, "DjWave");
+    qmlRegisterType<DjVideoItem>("LoggX", 1, 0, "DjVideo");
     qmlRegisterUncreatableType<DjController>("LoggX", 1, 0, "DjController", QStringLiteral("nur als dj"));
     qmlRegisterUncreatableType<DjMidi>("LoggX", 1, 0, "DjMidi", QStringLiteral("nur als djmidi"));
     qmlRegisterUncreatableType<Updater>("LoggX", 1, 0, "Updater", QStringLiteral("nur als updater"));

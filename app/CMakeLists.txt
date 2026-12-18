@@ -22,6 +22,8 @@ qt_add_executable(loggx-studio
   src/Updater.cpp src/Updater.h
   src/DjMidi.cpp src/DjMidi.h src/DjPads.cpp src/AppControllerPlugins.cpp src/AppControllerTemplates.cpp
   src/DjWaveItem.cpp src/DjWaveItem.h
+  src/DjVideo.cpp src/DjVideo.h
+  src/DjVideoMix.cpp src/DjVideoMix.h
   src/MicRecorder.cpp src/MicRecorder.h
   src/MidiInput.cpp src/MidiInput.h
 )
@@ -156,6 +158,7 @@ if(LOGGX_BUILD_TESTS)
     src/AppControllerAudioTools.cpp
     src/AppControllerText.cpp
     src/LiveStreamer.cpp src/LiveStreamer.h
+    src/DjVideoMix.cpp src/DjVideoMix.h
     src/ModelManager.cpp src/ModelManager.h
     src/DjController.cpp src/DjController.h
     src/DjLibraryImport.cpp

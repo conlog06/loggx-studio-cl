@@ -20,6 +20,7 @@
 #include "MicRecorder.h"
 #include "ModelManager.h"
 #include "DjController.h"
+#include "DjVideoMix.h"
 #include "LiveStreamer.h"
 #include "DjMidi.h"
 #include "Updater.h"
@@ -1107,6 +1108,33 @@ int main(int argc, char** argv) {
         dj.setSearch("");
         dj.setSortColumn(-2);
         CHECK(dj.library().size() == 1);
+        // Video-DJ: Musikvideos (Kameras aus dem Multicam-Test) in beide Decks, Bild per Crossfader
+        if (QFile::exists(dir.filePath("camA.mp4"))) {
+            dj.loadTrack(0, dir.filePath("camA.mp4"));
+            dj.loadTrack(1, dir.filePath("camB.mp4"));
+            CHECK(waitFor([&] { return dj.deckA().value("title").toString() == QStringLiteral("camA") &&
+                                       dj.deckB().value("title").toString() == QStringLiteral("camB"); }, 30000));
+            DjVideoMix vm;
+            bool has = false;
+            dj.setCrossfader(-1.0);
+            QImage img = vm.render(dj.mixer(), 160, 90, &has);
+            const QColor left = img.pixelColor(80, 45);
+            dj.setCrossfader(1.0);
+            img = vm.render(dj.mixer(), 160, 90, &has);
+            const QColor right = img.pixelColor(80, 45);
+            dj.setCrossfader(0.0);
+            img = vm.render(dj.mixer(), 160, 90, &has);
+            const QColor mid = img.pixelColor(80, 45);
+            std::printf("Video-DJ: links %s, rechts %s, Mitte %s\n", qPrintable(left.name()), qPrintable(right.name()), qPrintable(mid.name()));
+            CHECK(has && left.blue() < 60 && left.red() > 200 && right.blue() > 200 && right.red() < 60);
+            CHECK(mid.red() > 80 && mid.blue() > 80);   // gemischt
+            dj.loadTrack(0, song);
+            CHECK(waitFor([&] { return dj.deckA().value("title").toString() == QStringLiteral("stereo"); }, 30000));
+            dj.eject(1);
+            dj.removeTrack(QFileInfo(dir.filePath("camA.mp4")).absoluteFilePath());
+            dj.removeTrack(QFileInfo(dir.filePath("camB.mp4")).absoluteFilePath());
+            CHECK(dj.library().size() == 1);
+        }
         // Live-Stream (hier in eine FLV-Datei statt RTMP): Bild + Ton, Einblendung
         {
             const QImage f = LiveStreamer::renderFrame(640, 360, "Show", "Titel", "Interpret", 124.0, 0.7, {"A – Eins", "B – Zwei"}, 1.0);
