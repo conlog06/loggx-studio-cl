@@ -1695,6 +1695,55 @@ void testSilences(const fs::path& dir) {
     }
 }
 
+// Mastering wie Referenz: Klang (Oktavbänder) und Lautheit angleichen
+void testReferenceMastering(const fs::path& dir) {
+    constexpr int rate = 48000;
+    const std::size_t n = rate * 12;
+    auto noise = [&](double bassDb, double highDb, double gain) {
+        std::vector<float> st(n * 2);
+        std::uint32_t seed = 11;
+        double lp = 0, hp = 0, prev = 0;
+        const double gb = std::pow(10.0, bassDb / 20), gh = std::pow(10.0, highDb / 20);
+        for (std::size_t i = 0; i < n; ++i) {
+            seed = seed * 1664525u + 1013904223u;
+            const double w = (seed >> 8) / 8388608.0 - 1.0;
+            lp += 0.02 * (w - lp);              // tief (unter ~150 Hz)
+            hp = 0.6 * (hp + w - prev);         // hoch
+            prev = w;
+            const double mid = w - lp - hp;
+            const double v = gain * (gb * lp * 4.0 + 0.5 * mid + gh * hp);
+            st[i * 2] = st[i * 2 + 1] = static_cast<float>(v);
+        }
+        return st;
+    };
+    auto mix = noise(-6.0, 6.0, 0.05);
+    const auto refData = noise(6.0, -4.0, 0.15);
+    // Referenz als Datei (wie im Programm)
+    const std::string refPath = (dir / "referenz.wav").string();
+    {
+        ExportSettings s;
+        s.path = refPath;
+        s.video = false;
+        Exporter e;
+        CHECK(e.open(s));
+        CHECK(e.writeAudio(refData.data(), n) && e.finish());
+    }
+    const ReferenceProfile ref = analyzeReference(refPath, rate);
+    CHECK(ref.ok && ref.bandsDb.size() == 10);
+    auto dist = [&](const std::vector<double>& a) {
+        double d = 0;
+        for (int b = 1; b <= 8; ++b) d += std::abs(a[static_cast<std::size_t>(b)] - ref.bandsDb[static_cast<std::size_t>(b)]);
+        return d / 8;
+    };
+    const double before = dist(octaveBandsDb(mix, rate));
+    const MasteringResult r = masterAudio(mix, rate, MasteringPreset::Reference, &ref);
+    const double after = dist(octaveBandsDb(mix, rate));
+    std::printf("Referenz-Mastering: Klangabstand %.1f → %.1f dB, Lautheit %.1f → %.1f LUFS (Referenz %.1f)\n", before, after, r.lufsBefore,
+                r.lufsAfter, ref.lufs);
+    CHECK(after < before * 0.6);
+    CHECK(std::abs(r.lufsAfter - std::clamp(ref.lufs, -20.0, -6.0)) < 1.0);
+}
+
 // Highlights: 0–40 s langsam mit Pausen, 40–75 s dichter Teil mit Frage am Anfang, danach normal
 void testHighlights() {
     std::vector<HighlightWord> w;
@@ -1979,6 +2028,7 @@ int main() {
     testVoiceEnhance();
     testSpeakerCuts();
     testHighlights();
+    testReferenceMastering(fs::temp_directory_path());
     testDjTransitions();
     testDemucs();
     testCaptions();

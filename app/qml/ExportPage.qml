@@ -242,7 +242,24 @@ Rectangle {
                         ComboBox {
                             id: masterBox
                             width: 230
-                            model: [qsTr("Aus"), qsTr("Streaming (−14 LUFS)"), qsTr("Club / DJ (−9 LUFS)"), qsTr("Podcast / Sprache (−16 LUFS)")]
+                            model: [qsTr("Aus"), qsTr("Streaming (−14 LUFS)"), qsTr("Club / DJ (−9 LUFS)"), qsTr("Podcast / Sprache (−16 LUFS)"), qsTr("Wie Referenz-Track …")]
+                            onActivated: function (i) { if (i === 4 && app.masteringReference() === "") refDialog.open() }
+                        }
+                        Button {
+                            visible: masterBox.currentIndex === 4
+                            text: refLabel.text === "" ? qsTr("Referenz wählen …") : qsTr("Andere …")
+                            onClicked: refDialog.open()
+                        }
+                        Label { id: refLabel; visible: masterBox.currentIndex === 4; anchors.verticalCenter: parent.verticalCenter; color: Theme.dim }
+                        FileDialog {
+                            id: refDialog
+                            title: qsTr("Referenz-Track: so soll dein Song klingen")
+                            nameFilters: [qsTr("Audio (*.wav *.mp3 *.flac *.aiff *.aif *.m4a *.ogg *.opus)")]
+                            onAccepted: {
+                                const t = app.setMasteringReference(selectedFile)
+                                if (t !== "") refLabel.text = t
+                                else if (refLabel.text === "") masterBox.currentIndex = 1
+                            }
                         }
                         Button {
                             text: qsTr("Lautheit messen")

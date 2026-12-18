@@ -140,7 +140,9 @@ RenderResult renderAudio(const Project& project, ExportSettings settings,
         if (progress) progress(std::min(1.0, static_cast<double>(pos) / static_cast<double>(total)) * (settings.mastering > 0 ? 0.7 : 1.0));
     }
     if (settings.mastering > 0 && !result.cancelled && result.error.empty()) {
-        result.mastering = masterAudio(mastered, rate, static_cast<MasteringPreset>(std::clamp(settings.mastering, 0, 3)));
+        ReferenceProfile ref;
+        if (settings.mastering == 4) ref = analyzeReference(settings.masteringReference, rate);
+        result.mastering = masterAudio(mastered, rate, static_cast<MasteringPreset>(std::clamp(settings.mastering, 0, 4)), ref.ok ? &ref : nullptr);
         if (progress) progress(0.9);
         for (std::size_t i = 0; i < mastered.size() / 2; i += block) {
             const std::size_t n = std::min(block, mastered.size() / 2 - i);

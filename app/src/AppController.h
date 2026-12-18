@@ -209,6 +209,9 @@ public:
     // ---- Musik-Dateien
     Q_INVOKABLE void exportAudio(const QUrl& url, int bits = 16, bool tail = true, int mastering = 0);
     Q_INVOKABLE double projectLoudness();   // LUFS des aktuellen Mixes (Mastering-Assistent)
+    // Mastering „wie Referenz“: Referenz-Track wählen und prüfen (Text für die Anzeige)
+    Q_INVOKABLE QString setMasteringReference(const QUrl& url);
+    Q_INVOKABLE QString masteringReference() const { return m_masteringReference; }
     Q_INVOKABLE void exportStems(const QUrl& folder, const QString& extension, int bits = 16);
     Q_INVOKABLE bool exportMidiFile(const QUrl& url);
     Q_INVOKABLE bool importMidiFile(const QUrl& url);
@@ -564,6 +567,7 @@ private:
     QString m_selected;
     bool cutTextRanges(const std::vector<loggx::TimeRange>& ranges, const QString& what);
     QVariantList m_highlights;
+    QString m_masteringReference;
     double m_pendingHighlights[2] = {0, 0};   // nach der Texterkennung suchen (min, max)
     void computeHighlights(double minSec, double maxSec);
     QString m_status;

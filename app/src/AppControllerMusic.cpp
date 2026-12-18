@@ -178,7 +178,25 @@ void AppController::exportAudio(const QUrl& url, int bits, bool tail, int master
     s.video = false;
     s.audioTail = tail;
     s.mastering = mastering;
+    if (mastering == 4) {
+        if (m_masteringReference.isEmpty()) {
+            setStatus(tr("Für „wie Referenz“ erst einen Referenz-Track wählen"));
+            return;
+        }
+        s.masteringReference = str(m_masteringReference);
+    }
     startExport(s, ExportWorker::Audio);
+}
+
+QString AppController::setMasteringReference(const QUrl& url) {
+    const QString path = url.isLocalFile() ? url.toLocalFile() : url.toString();
+    const ReferenceProfile p = analyzeReference(str(path), m_project.sampleRate);
+    if (!p.ok) {
+        setStatus(tr("Referenz nicht nutzbar: %1").arg(qstr(p.error)));
+        return {};
+    }
+    m_masteringReference = path;
+    return tr("%1 · %2 LUFS").arg(QFileInfo(path).fileName()).arg(p.lufs, 0, 'f', 1);
 }
 
 double AppController::projectLoudness() {

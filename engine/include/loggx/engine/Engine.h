@@ -241,12 +241,22 @@ private:
 };
 
 // Mastering-Assistent: Lautheit messen (LUFS) und auf ein Ziel bringen
-enum class MasteringPreset { Off = 0, Streaming = 1, Club = 2, Podcast = 3 };   // −14 / −9 / −16 LUFS
+enum class MasteringPreset { Off = 0, Streaming = 1, Club = 2, Podcast = 3, Reference = 4 };   // −14 / −9 / −16 LUFS / wie Referenz
 struct MasteringResult {
     double lufsBefore = -70, lufsAfter = -70, gainDb = 0, maxReductionDb = 0;
+    std::vector<double> eqDb;   // Referenz: Anpassung je Oktavband (31,5 Hz … 16 kHz)
 };
+// Klangbild eines Referenz-Tracks: Pegel je Oktavband (relativ zur Lautheit) und Lautheit
+struct ReferenceProfile {
+    bool ok = false;
+    std::string error;
+    std::vector<double> bandsDb;   // 10 Oktavbänder 31,5 Hz … 16 kHz
+    double lufs = -14;
+};
+ReferenceProfile analyzeReference(const std::string& path, int sampleRate);
+std::vector<double> octaveBandsDb(const std::vector<float>& stereo, int sampleRate);
 double measureLufs(const std::vector<float>& stereo, int sampleRate);
-MasteringResult masterAudio(std::vector<float>& stereo, int sampleRate, MasteringPreset preset);
+MasteringResult masterAudio(std::vector<float>& stereo, int sampleRate, MasteringPreset preset, const ReferenceProfile* reference = nullptr);
 
 // ---- Stimme verbessern (Sprache): Brummen/Rumpeln weg (Hochpass), Rauschen
 // spektral mindern, Klang (weniger Mulm, mehr Präsenz), Kompressor, Lautheit
