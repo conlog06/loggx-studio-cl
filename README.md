@@ -2,7 +2,7 @@
 
 Videoschnitt, Musikbearbeitung und Auflegen in einem Programm – für macOS und Windows 11 (Linux läuft ebenfalls). (Bis 0.6 hieß das Programm „LoggX Studio“; Projekte, Einstellungen und die DJ-Bibliothek bleiben erhalten.)
 
-Dieses Repository enthält die **MVP-Vorschau 0.21**: Pausen und „äh“ automatisch rausschneiden, Auto-Ducking, Mikrofon-Latenzausgleich, alle Effekte und Übergänge auf der Grafikkarte über Metal/DirectX 12/Vulkan, HDR aus echtem HDR-Material (PQ/HLG), HLS-Streams (.m3u8) und M3U-Playlists, DJ mit wechselndem Tempo und Mix-Aufnahme mit Tracklist; dazu automatische Untertitel (Whisper, offline), Rechnen auf der Grafikkarte (OpenGL-Effekte, Hardware-Dekodierung), Auto-Reframe „Alles zeigen“ mit unscharfem Hintergrund, Vorlagen-Marktplatz, KI-Stems mit HTDemucs v4, flüssigere DJ-Übergänge mit Auto-Mix und Takt-Wellenformen wie rekordbox, KI-Freistellung, AV1-Videos, Performance-Pads wie bei rekordbox (Pad FX, Stems am FLX4), HDR-Export (HLG), AV1-Export, Masken-Tracking, KI-Freistellung, Auto-Reframe, Multicam, RAW-Fotos, Audio-Plugins (CLAP/VST3/AU), Vorlagen-Pakete, Mastering-Assistent, Auto-Update; DJ als eigener Modus mit **Pioneer DDJ-FLX4** und MIDI-Learn, Sampler, Key Shift/Key Sync, neue Tempo-Erkennung, Einstellungen, Rechtsklick-Menüs, außerdem Startbildschirm, neues Design, Video- **und reine Musikprojekte**, Übergänge, Beat-Erkennung, Aufnahme per Tastatur oder MIDI-Keyboard, Audio-/Stem-/MIDI-Export und ein Lizenzsystem mit Admin-Bereich. Fertig ist das Produkt noch nicht (siehe „Was noch fehlt“).
+Dieses Repository enthält die **MVP-Vorschau 0.22**: Schneiden per Text, Shorts aus den besten Stellen, Sprache verbessern, Multicam nach Sprecher, Mastering wie ein Referenz-Track, Proxys für 4K/8K, DJ-Live-Streaming und Video-DJ, Untertitel übersetzen; davor (0.21): Pausen und „äh“ automatisch rausschneiden, Auto-Ducking, Mikrofon-Latenzausgleich, alle Effekte und Übergänge auf der Grafikkarte über Metal/DirectX 12/Vulkan, HDR aus echtem HDR-Material (PQ/HLG), HLS-Streams (.m3u8) und M3U-Playlists, DJ mit wechselndem Tempo und Mix-Aufnahme mit Tracklist; dazu automatische Untertitel (Whisper, offline), Rechnen auf der Grafikkarte (OpenGL-Effekte, Hardware-Dekodierung), Auto-Reframe „Alles zeigen“ mit unscharfem Hintergrund, Vorlagen-Marktplatz, KI-Stems mit HTDemucs v4, flüssigere DJ-Übergänge mit Auto-Mix und Takt-Wellenformen wie rekordbox, KI-Freistellung, AV1-Videos, Performance-Pads wie bei rekordbox (Pad FX, Stems am FLX4), HDR-Export (HLG), AV1-Export, Masken-Tracking, KI-Freistellung, Auto-Reframe, Multicam, RAW-Fotos, Audio-Plugins (CLAP/VST3/AU), Vorlagen-Pakete, Mastering-Assistent, Auto-Update; DJ als eigener Modus mit **Pioneer DDJ-FLX4** und MIDI-Learn, Sampler, Key Shift/Key Sync, neue Tempo-Erkennung, Einstellungen, Rechtsklick-Menüs, außerdem Startbildschirm, neues Design, Video- **und reine Musikprojekte**, Übergänge, Beat-Erkennung, Aufnahme per Tastatur oder MIDI-Keyboard, Audio-/Stem-/MIDI-Export und ein Lizenzsystem mit Admin-Bereich. Fertig ist das Produkt noch nicht (siehe „Was noch fehlt“).
 
 ![Startbildschirm](docs/start.png)
 
@@ -144,11 +144,25 @@ Einstellungen → Allgemein → *Grafikkarte*:
 - **Effekte auf der Grafikkarte:** alle Effekte (Farbkorrektur, LUT, Chroma Key, Spiegeln, Verpixeln, Unschärfe, Schärfen, Glühen, RGB-Versatz, Sepia, Invertieren, Vignette, Korn), Masken, Deckkraft, alle Übergänge und das Zusammensetzen der Spuren – für Vorschau und Export. Grafik-Schnittstelle: **Metal** (Mac), **Direct3D 12** (sonst 11, Windows), **Vulkan** bzw. OpenGL (Linux). Ein Test vergleicht GPU- und CPU-Bild Pixel für Pixel.
 - Nur ein Software-Renderer vorhanden (VM, Remote-Desktop)? Dann bleibt die Option aus – die CPU ist dort schneller.
 
-## Ton: Pausen, Ducking, Latenz
+## Schneiden per Text und Shorts
+
+- **Text-Tab** (Schnitt → links *Text*): Ton erkennen lassen, dann Wörter oder Sätze markieren (Klick, Umschalt+Klick) und mit Entf löschen – Bild und Ton werden mitgeschnitten, der Rest rückt nach. *Füllwörter* löscht alle „äh/ähm“ auf einmal. Das Transkript liegt im Projekt und bleibt nach Schnitten und Rückgängig-Machen richtig.
+- **Shorts** (Schnitt → *Shorts*): findet die stärksten 15–30, 20–60 oder 30–90 Sekunden aus ganzen Sätzen (dicht gesprochen, wenig Pausen, Frage oder Aufhänger am Anfang, Ausrufe, Lachen). *Als Short anlegen* speichert ein eigenes Projekt – auf Wunsch im Hochformat (Auto-Reframe) mit Untertiteln aus dem Text. Das Original bleibt unverändert.
+- **Untertitel aus dem Text** (Untertitel-Dialog → *Aus Text-Schnitt*) ohne neue Erkennung; **Übersetzen** per DeepL mit eigenem kostenlosem API-Schlüssel in 15 Sprachen (Stil und Zeiten bleiben); ins Englische weiterhin offline.
+
+## Ton: Sprache, Pausen, Ducking, Latenz
+
+- **Sprache verbessern** (Clip → Inspector bzw. Rechtsklick): Brummen/Rumpeln weg, Rauschen spektral gemindert, weniger Mulm, mehr Präsenz, Kompressor und Expander, −16 LUFS. Stärke leicht/normal/stark; Ergebnis auf neuer Spur „Stimme (verbessert)“, das Original wird stumm.
+- **Mastering wie Referenz** (Export → Audio → *Wie Referenz-Track*): gleicht Klang (Oktavbänder, ±6 dB) und Lautheit an einen Song an, der so klingt, wie es soll.
 
 - **Pausen entfernen** (Schnitt → *Pausen*): schneidet stille Stellen aus Kamera- oder Mikrofonton, auf Wunsch auch „äh/ähm“ (Spracherkennung). Alle Spuren rücken nach, Bild und Ton bleiben synchron; einstellbar: Pausenlänge, Luft, Empfindlichkeit, nur gewählter Clip.
 - **Ducking** (Schnitt → *Ducking*): Musik wird automatisch leiser, sobald jemand spricht (Absenkung, Ein-/Ausblendzeit einstellbar). Ergebnis sind normale Lautstärke-Keyframes – im Clip anpassbar.
 - **Aufnahme-Latenz** (Einstellungen → Audio): automatisch aus den Gerätepuffern oder per *Messen* (Klicks über Lautsprecher → Mikrofon). Aufnahmen landen genau auf dem Takt.
+
+## Multicam nach Sprecher, Proxys
+
+- **Multicam → Nach Sprecher**: schneidet automatisch auf die Kamera, deren Person gerade spricht (jede Kamera mit eigenem Mikrofon). Mindestlänge je Einstellung 2 oder 4 s; optional eine Totale bei Durcheinander oder Stille.
+- **Proxys** (Einstellungen → Allgemein): Videos über 1440p bekommen im Hintergrund eine 540p-Schnittkopie – die Vorschau läuft flüssig, der Export nimmt immer die Originale. Auf Wunsch auch für HD; löschbar.
 
 ## HDR
 
@@ -160,6 +174,11 @@ Einstellungen → Allgemein → *Grafikkarte*:
 
 - **HLS (.m3u8):** Medien → *Stream (m3u8)* (Adresse) oder die .m3u8-Datei importieren. Video und Ton werden ohne Neukodieren als MP4 gespeichert (MKV, falls ein Codec nicht in MP4 passt), Werbe-/Segmentsprünge werden ausgeglichen. Live-Streams werden mitgeschnitten, bis man *Abbrechen* drückt.
 - **M3U/M3U8 im DJ-Modus:** über *rekordbox / iTunes / M3U …* oder per Drag & Drop importieren (wird eine Playlist, Dateien kommen in die Sammlung); Rechtsklick auf eine Playlist → *Als M3U8 speichern*.
+
+## DJ: Live-Streaming und Video-DJ
+
+- **Live** (DJ-Leiste): streamt den Master-Mix per RTMP zu Twitch, YouTube oder einem eigenen Server (720p/3000 kbit/s oder 1080p/4500 kbit/s) – mit Bild: „Jetzt läuft“, Tempo, Pegel und zuvor gespielte Titel. Läuft parallel zur Mix-Aufnahme. Den Stream-Schlüssel speichert LXStudio nur auf Wunsch.
+- **Video-DJ**: Musikvideos (MP4, MOV, MKV, WebM) wie Songs in die Decks laden. Das Bild wird mit Fader und Crossfader gemischt und im **Video-Fenster** gezeigt (auf den Beamer ziehen, Doppelklick = Vollbild). Beim Streamen wird das Video zum Hintergrund.
 
 ## DJ: wechselndes Tempo und Mix-Aufnahme
 
@@ -179,7 +198,8 @@ Ohne eigenen Server, komplett über GitHub:
 
 | Phase | Inhalt |
 | --- | --- |
-| MVP (Rest) | Online-Konten und Lizenzprüfung über einen Server |
+| MVP (Rest) | Online-Konten und Lizenzprüfung über einen Server; Cloud-Projekte und Zusammenarbeit (braucht denselben Server) |
+| Offen (Entscheidung) | Ableton Link (Lizenz: GPL oder Vertrag mit Ableton), Upload zu YouTube/TikTok (eigene API-Zugänge nötig) |
 | 1.0 | Farbkorrektur in voller HDR-Genauigkeit (heute 8 Bit im HLG-Arbeitsfarbraum), HDR-Vorschau auf HDR-Bildschirmen, Web-Admin-Dashboard für Konten/Lizenzen (braucht einen Server) |
 | Ausbau | RAW-Video (BRAW/R3D brauchen Hersteller-SDKs); Marktplatz mit Bewertungen/Bezahl-Vorlagen (braucht einen Server) |
 
