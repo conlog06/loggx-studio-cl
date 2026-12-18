@@ -257,6 +257,70 @@ bool AppController::separateSelected(bool keepVocals, int method) {
     return true;
 }
 
+bool AppController::enhanceVoiceSelected(int strength) {
+    if (working()) return false;
+    const Clip* c = m_selected.isEmpty() ? nullptr : m_project.findClip(str(m_selected));
+    const MediaAsset* asset = c && c->kind == ClipKind::Media ? m_project.findAsset(c->assetId) : nullptr;
+    if (!asset || !asset->hasAudio) {
+        setStatus(tr("Zuerst einen Clip mit Sprache auswählen"));
+        return false;
+    }
+    QString folder = m_filePath.isEmpty()
+                         ? QStandardPaths::writableLocation(QStandardPaths::MusicLocation) + QStringLiteral("/LoggX Stimme")
+                         : QFileInfo(m_filePath).absolutePath() + QLatin1Char('/') + projectName() + tr(" – Stimme");
+    if (!QDir().mkpath(folder)) {
+        setStatus(tr("Ordner kann nicht angelegt werden: %1").arg(folder));
+        return false;
+    }
+    static const char* const names[] = {"leicht", "normal", "stark"};
+    strength = std::clamp(strength, 0, 2);
+    QString out = folder + QLatin1Char('/') + QFileInfo(qstr(asset->path)).completeBaseName() + tr(" – Stimme (%1).wav").arg(QLatin1String(names[strength]));
+    const std::string input = asset->path, output = str(out);
+    const int rate = m_project.sampleRate;
+    const Clip source = *c;
+    auto result = std::make_shared<VoiceEnhanceResult>();
+    VoiceEnhanceOptions opt;
+    opt.strength = strength;
+    runTask(tr("Stimme wird verbessert …"),
+            [=](const std::function<void(double)>& progress, const std::atomic<bool>& cancel) {
+                *result = enhanceVoice(input, output, rate, opt, progress, &cancel);
+            },
+            [=, this] {
+                if (!result->ok) {
+                    setStatus(result->error.empty() ? tr("Stimme verbessern fehlgeschlagen") : qstr(result->error));
+                    return;
+                }
+                MediaAsset a;
+                if (!probeMedia(output, a)) {
+                    setStatus(tr("Fertig, aber die Datei ist nicht lesbar"));
+                    return;
+                }
+                std::string placed;
+                apply([&](Project& p) {
+                    const std::string assetId = p.addAsset(std::move(a));
+                    const std::string trackId = p.addTrack(TrackKind::Audio, str(tr("Stimme (verbessert)")));
+                    Clip copy = source;
+                    copy.assetId = assetId;
+                    copy.gain = 1.0;   // Lautheit ist schon eingestellt
+                    copy.keys.erase("gainDb");
+                    copy.audioOff = false;
+                    copy.multicam.clear();
+                    copy.angle = -1;
+                    placed = p.pasteClip(copy, trackId, source.start);
+                    if (Clip* orig = p.findClip(source.id)) orig->gain = 0.0;   // Original stumm, Bild bleibt
+                    return !placed.empty();
+                });
+                if (!placed.empty()) setSelectedClipId(qstr(placed));
+                const QString noise = result->noiseBeforeDb > -70.0 && result->noiseAfterDb < result->noiseBeforeDb
+                                          ? tr("Rauschen %1 dB leiser, ").arg(result->noiseBeforeDb - result->noiseAfterDb, 0, 'f', 0)
+                                          : QString();
+                setStatus(tr("Stimme verbessert (%1Lautheit %2 LUFS) – Original stumm, neue Spur „Stimme (verbessert)“")
+                              .arg(noise)
+                              .arg(result->lufsAfter, 0, 'f', 0));
+            });
+    return true;
+}
+
 bool AppController::setSongTempo(double bpm) {
     const double old = m_project.bpm;
     const bool ok = apply([&](Project& p) { return p.retime(bpm); });

@@ -230,6 +230,25 @@ struct MasteringResult {
 double measureLufs(const std::vector<float>& stereo, int sampleRate);
 MasteringResult masterAudio(std::vector<float>& stereo, int sampleRate, MasteringPreset preset);
 
+// ---- Stimme verbessern (Sprache): Brummen/Rumpeln weg (Hochpass), Rauschen
+// spektral mindern, Klang (weniger Mulm, mehr Präsenz), Kompressor, Lautheit
+struct VoiceEnhanceOptions {
+    int strength = 1;        // 0 leicht, 1 normal, 2 stark
+    bool loudness = true;    // auf −16 LUFS (Podcast/Sprache) bringen
+};
+struct VoiceEnhanceResult {
+    bool ok = false;
+    std::string error;
+    double noiseBeforeDb = -90, noiseAfterDb = -90;   // Pegel in den Sprechpausen
+    double lufsAfter = -70;
+};
+// Stereo-Daten (verschachtelt) direkt bearbeiten
+VoiceEnhanceResult enhanceVoiceBuffer(std::vector<float>& stereo, int sampleRate, const VoiceEnhanceOptions& options,
+                                      const std::atomic<bool>* cancel = nullptr, const std::function<void(double)>& progress = {});
+// Datei → WAV (24 Bit)
+VoiceEnhanceResult enhanceVoice(const std::string& input, const std::string& output, int sampleRate, const VoiceEnhanceOptions& options,
+                                const std::function<void(double)>& progress = {}, const std::atomic<bool>* cancel = nullptr);
+
 struct RenderResult {
     bool ok = false;
     bool cancelled = false;

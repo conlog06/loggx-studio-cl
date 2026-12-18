@@ -1695,6 +1695,59 @@ void testSilences(const fs::path& dir) {
     }
 }
 
+// Stimme verbessern: „Sprache“ (Obertöne in Silben) + Rauschen + Brummen
+void testVoiceEnhance() {
+    constexpr int rate = 48000;
+    const std::size_t n = rate * 8;
+    std::vector<float> st(n * 2);
+    std::uint32_t seed = 7;
+    std::vector<float> clean(n);
+    for (std::size_t i = 0; i < n; ++i) {
+        const double t = static_cast<double>(i) / rate;
+        // Silben: 0,25 s an, 0,15 s aus; jede 3. Sekunde eine längere Pause
+        const double ph = std::fmod(t, 0.4);
+        const bool on = ph < 0.25 && std::fmod(t, 3.0) < 2.2;
+        double v = 0;
+        if (on) {
+            const double env = std::sin(M_PI * ph / 0.25);
+            for (int h = 1; h <= 12; ++h) v += std::sin(2 * M_PI * 140.0 * h * t) / h;
+            v *= 0.12 * env;
+        }
+        clean[i] = static_cast<float>(v);
+        seed = seed * 1664525u + 1013904223u;
+        const double white = (static_cast<double>(seed >> 8) / 16777216.0 - 0.5) * 2.0;
+        const double x = v + 0.006 * white + 0.01 * std::sin(2 * M_PI * 50.0 * t);
+        st[i * 2] = st[i * 2 + 1] = static_cast<float>(x);
+    }
+    VoiceEnhanceOptions o;
+    const VoiceEnhanceResult r = enhanceVoiceBuffer(st, rate, o);
+    std::printf("Stimme verbessern: Pausen %.1f dB → %.1f dB unter Sprache, %.1f LUFS\n", r.noiseBeforeDb, r.noiseAfterDb, r.lufsAfter);
+    CHECK(r.ok && r.noiseAfterDb < r.noiseBeforeDb - 10.0);
+    CHECK(std::abs(r.lufsAfter + 16.0) < 1.0);
+    // Sprache bleibt erhalten: Hüllkurven (10 ms) von sauberem und bearbeitetem Signal ähnlich
+    double sxy = 0, sxx = 0, syy = 0;
+    const std::size_t w = rate / 100;
+    for (std::size_t a = rate; a + w <= n; a += w) {
+        double ec = 0, eo = 0;
+        for (std::size_t i = a; i < a + w; ++i) {
+            ec += static_cast<double>(clean[i]) * clean[i];
+            eo += static_cast<double>(st[i * 2]) * st[i * 2];
+        }
+        const double x = std::sqrt(ec), y = std::sqrt(eo);
+        sxy += x * y;
+        sxx += x * x;
+        syy += y * y;
+    }
+    const double corr = sxy / std::sqrt(sxx * syy + 1e-12);
+    std::printf("… Ähnlichkeit zur sauberen Sprache (Hüllkurve): %.3f\n", corr);
+    CHECK(corr > 0.9);
+    // Ohne Rauschen (digitale Stille in den Pausen): Pausen bleiben still
+    for (std::size_t i = 0; i < n; ++i) st[i * 2] = st[i * 2 + 1] = clean[i];
+    const VoiceEnhanceResult q = enhanceVoiceBuffer(st, rate, o);
+    std::printf("… ohne Rauschen: Pausen %.1f → %.1f dB\n", q.noiseBeforeDb, q.noiseAfterDb);
+    CHECK(q.noiseAfterDb < -50.0);
+}
+
 void testMulticam() {
     using loggx::Project;
     Project p = Project::createDefault();
@@ -1866,6 +1919,7 @@ int main() {
     testDspStems();
     testMastering();
     testMulticam();
+    testVoiceEnhance();
     testDjTransitions();
     testDemucs();
     testCaptions();

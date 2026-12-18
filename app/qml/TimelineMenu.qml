@@ -55,6 +55,12 @@ Item {
             height: visible ? implicitHeight : 0
             onTriggered: app.matchClipTempo()
         }
+        MenuItem {
+            text: qsTr("Sprache verbessern")
+            icon.name: "sparkles"
+            enabled: clipMenu.c.isMedia === true && clipMenu.c.hasAudio === true
+            onTriggered: app.enhanceVoiceSelected(1)
+        }
         Menu {
             title: qsTr("Stimme (Vocal Remover)")
             enabled: clipMenu.c.isMedia === true && clipMenu.c.hasAudio === true

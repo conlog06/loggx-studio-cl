@@ -124,6 +124,7 @@ add_library(loggx_engine STATIC
   engine/src/DjSamples.cpp
   engine/src/DjPlaylist.cpp
   engine/src/StemsDsp.cpp
+  engine/src/VoiceEnhance.cpp
   engine/src/Mastering.cpp
   engine/src/MaskTracking.cpp
   engine/src/Reframe.cpp

@@ -380,6 +380,8 @@ public:
     Q_INVOKABLE void matchClipTempo();                  // auf Projekt-Tempo
     // method: 0 = KI beste Qualität, 1 = KI schnell, 2 = ohne KI
     Q_INVOKABLE bool separateSelected(bool keepVocals, int method = -1);
+    // Sprache aufbereiten (Rauschen, Brummen, Klang, Lautheit): 0 leicht, 1 normal, 2 stark
+    Q_INVOKABLE bool enhanceVoiceSelected(int strength = 1);
     bool aiAvailable() const;
     int separationMethod() const { return m_separationMethod; }
     QVariantList aiModels() const;

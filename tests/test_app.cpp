@@ -602,6 +602,22 @@ int main(int argc, char** argv) {
             CHECK(std::abs((before - q.duration()) - 1.0) < 0.06);
             q.undo();
             CHECK(std::abs(q.duration() - before) < 0.01);
+            // Sprache verbessern: neuer Clip auf eigener Spur, Original stumm
+            {
+                const int tracksBefore = static_cast<int>(q.project().tracks.size());
+                std::string srcId;
+                for (const auto& t : q.project().tracks)
+                    for (const auto& c : t.clips)
+                        if (srcId.empty() && c.kind == loggx::ClipKind::Media) srcId = c.id;
+                q.setSelectedClipId(QString::fromStdString(srcId));
+                CHECK(q.enhanceVoiceSelected(1));
+                CHECK(waitFor([&] { return !q.working() && static_cast<int>(q.project().tracks.size()) > tracksBefore; }, 30000));
+                std::printf("Sprache: %s\n", qPrintable(q.status()));
+                CHECK(q.project().findClip(srcId) && q.project().findClip(srcId)->gain == 0.0);
+                CHECK(q.project().tracks.back().name == "Stimme (verbessert)" && q.project().tracks.back().clips.size() == 1);
+                q.undo();
+                CHECK(static_cast<int>(q.project().tracks.size()) == tracksBefore);
+            }
             // HLS-Liste (lokal, 1 Segment aus der WAV) über den normalen Import
             {
                 QDir(dir.path()).mkpath("hls");

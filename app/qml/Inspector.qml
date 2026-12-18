@@ -369,6 +369,36 @@ Rectangle {
                 }
             }
 
+            // --------------------------------------------------- Sprache
+            Section {
+                Layout.fillWidth: true
+                title: qsTr("Sprache verbessern")
+                visible: root.hasClip && root.clip.isMedia && root.clip.hasAudio
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+                    ComboBox {
+                        id: voiceStrength
+                        Layout.fillWidth: true
+                        model: [qsTr("Leicht"), qsTr("Normal"), qsTr("Stark")]
+                        currentIndex: 1
+                    }
+                    Button {
+                        text: qsTr("Verbessern")
+                        icon.name: "sparkles"
+                        enabled: !app.working
+                        onClicked: app.enhanceVoiceSelected(voiceStrength.currentIndex)
+                    }
+                }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    color: Theme.faint
+                    font.pixelSize: Theme.smallFont
+                    text: qsTr("Rauschen und Brummen raus, klarere Stimme, gleichmäßige Lautstärke (−16 LUFS). Ergebnis auf neuer Spur, das Original wird stumm.")
+                }
+            }
+
             // --------------------------------------------------- Stimme
             Section {
                 Layout.fillWidth: true
