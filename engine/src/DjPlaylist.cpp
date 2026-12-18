@@ -1,5 +1,6 @@
 // Playlists (M3U/M3U8) und Tracklist für DJ-Mitschnitte
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>

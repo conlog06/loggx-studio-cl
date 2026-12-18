@@ -1815,14 +1815,14 @@ void testVoiceEnhance() {
         const bool on = ph < 0.25 && std::fmod(t, 3.0) < 2.2;
         double v = 0;
         if (on) {
-            const double env = std::sin(M_PI * ph / 0.25);
-            for (int h = 1; h <= 12; ++h) v += std::sin(2 * M_PI * 140.0 * h * t) / h;
+            const double env = std::sin(3.14159265358979 * ph / 0.25);
+            for (int h = 1; h <= 12; ++h) v += std::sin(2 * 3.14159265358979 * 140.0 * h * t) / h;
             v *= 0.12 * env;
         }
         clean[i] = static_cast<float>(v);
         seed = seed * 1664525u + 1013904223u;
         const double white = (static_cast<double>(seed >> 8) / 16777216.0 - 0.5) * 2.0;
-        const double x = v + 0.006 * white + 0.01 * std::sin(2 * M_PI * 50.0 * t);
+        const double x = v + 0.006 * white + 0.01 * std::sin(2 * 3.14159265358979 * 50.0 * t);
         st[i * 2] = st[i * 2 + 1] = static_cast<float>(x);
     }
     VoiceEnhanceOptions o;
