@@ -420,6 +420,23 @@ std::vector<PlacedWord> placeTextWords(const Project& project, const std::vector
 // placed): höchstens 0,25 s Pause davor bleiben, danach bis kurz vors nächste Wort.
 // tight: nur die Wörter selbst (±30 ms, z. B. für Füllwörter)
 TimeRange textCutRange(const std::vector<PlacedWord>& placed, int first, int last, bool tight = false);
+
+// ---- Highlights für Shorts: Abschnitte aus ganzen Sätzen, bewertet nach
+// Sprechdichte, wenigen Pausen, Aufhänger am Anfang (Frage, starke Wörter),
+// Ausrufen/Lachen; nicht überlappend, beste zuerst.
+struct HighlightWord {
+    std::string text;
+    TimeUs start = 0, end = 0;   // Timeline
+    bool paragraph = false;
+};
+struct Highlight {
+    TimeUs start = 0, end = 0;
+    double score = 0;
+    std::string preview;          // Anfang des Textes
+    std::string reason;           // kurz: warum (z. B. „Frage am Anfang, dicht gesprochen“)
+};
+std::vector<Highlight> findHighlights(const std::vector<HighlightWord>& words, TimeUs minLength = 20'000'000, TimeUs maxLength = 60'000'000,
+                                      int count = 5);
 // Ducking: Lautstärke-Keyframes (gainDb, relativ zum Clip-Anfang) für einen Musikclip.
 // speech: Sprachbereiche auf der Timeline (sortiert). Kurze Lücken (< mergeGap)
 // werden überbrückt; vor der Sprache wird über attack abgesenkt, danach über release.

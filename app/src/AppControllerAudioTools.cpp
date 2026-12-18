@@ -956,6 +956,36 @@ bool AppController::autoDuck(const QVariantList& musicTracks, double duckDb, dou
     return true;
 }
 
+int AppController::subtitlesFromTranscript(int style) {
+    // Wörter zu Sätzen gruppieren (Satzende, Absatz oder Pause > 0,8 s)
+    const auto placed = placeTextWords(m_project, m_project.transcript);
+    std::vector<TranscriptSegment> segs;
+    for (std::size_t k = 0; k < placed.size(); ++k) {
+        const TextWord& w = m_project.transcript[static_cast<std::size_t>(placed[k].index)];
+        const bool brk = segs.empty() || w.paragraph || placed[k].start - placed[k - 1].end > 800'000 ||
+                         (!segs.back().text.empty() && std::string(".!?").find(segs.back().text.back()) != std::string::npos);
+        if (brk) segs.push_back({});
+        TranscriptSegment& s = segs.back();
+        if (s.words.empty()) s.start = placed[k].start;
+        s.end = placed[k].end;
+        s.text += (s.text.empty() ? "" : " ") + w.text;
+        s.words.push_back({" " + w.text, placed[k].start, placed[k].end});
+    }
+    if (segs.empty()) {
+        setStatus(tr("Kein Text da – erst im Text-Tab erkennen"));
+        return 0;
+    }
+    const auto [look, cs] = subtitleLook(style, m_project.width, m_project.height);
+    const auto caps = buildCaptions(segs, cs);
+    m_lastSegments = segs;
+    apply([&](Project& p) {
+        applyCaptions(p, caps, look);
+        return true;
+    });
+    setStatus(tr("%1 Untertitel aus dem Text gesetzt").arg(caps.size()));
+    return static_cast<int>(caps.size());
+}
+
 bool AppController::restyleSubtitles(int style) {
     // Neu aufteilen geht nur mit den Wortzeiten der letzten Erkennung; sonst nur Aussehen ändern
     const auto [look, cs] = subtitleLook(style, m_project.width, m_project.height);

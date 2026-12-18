@@ -737,6 +737,22 @@ int main(int argc, char** argv) {
             if (!qgetenv("LOGGX_KEEP_TEXT").isEmpty()) v.saveProjectAs(QUrl::fromLocalFile(QStringLiteral("/tmp/text.lxproj")));
             v.undo();
             CHECK(v.textWords().size() == w.size() && std::abs(v.duration() - before) < 0.01);
+            // Untertitel aus dem Text, Highlights + Short-Projekt
+            CHECK(v.subtitlesFromTranscript(0) >= 2);
+            CHECK(v.findHighlights(4, 12));
+            CHECK(!v.highlights().isEmpty());
+            if (!v.highlights().isEmpty()) {
+                const QVariantMap h = v.highlights().first().toMap();
+                std::printf("Highlight jfk: %.1f–%.1f s „%s“\n", h.value("start").toDouble(), h.value("end").toDouble(),
+                            qPrintable(h.value("preview").toString()));
+                const QString shortPath = v.createShort(0, true);
+                CHECK(!shortPath.isEmpty() && QFile::exists(shortPath));
+                CHECK(v.openShort(shortPath, false, true));
+                CHECK(v.project().width == 1080 && v.project().height == 1920);
+                CHECK(std::abs(v.duration() - (h.value("end").toDouble() - h.value("start").toDouble())) < 0.6);
+                CHECK(v.subtitleCount() > 0);
+                QFile::remove(shortPath);
+            }
         }
         v.discardRecovery();
     }

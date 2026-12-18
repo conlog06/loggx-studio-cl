@@ -1695,6 +1695,41 @@ void testSilences(const fs::path& dir) {
     }
 }
 
+// Highlights: 0–40 s langsam mit Pausen, 40–75 s dichter Teil mit Frage am Anfang, danach normal
+void testHighlights() {
+    std::vector<HighlightWord> w;
+    TimeUs t = 0;
+    auto say = [&](const std::string& sentence, double wps, double pauseAfter) {
+        std::vector<std::string> parts;
+        std::string cur;
+        for (char c : sentence) {
+            if (c == ' ') {
+                if (!cur.empty()) parts.push_back(cur);
+                cur.clear();
+            } else {
+                cur += c;
+            }
+        }
+        if (!cur.empty()) parts.push_back(cur);
+        const TimeUs step = static_cast<TimeUs>(1e6 / wps);
+        for (std::size_t i = 0; i < parts.size(); ++i) {
+            w.push_back({parts[i], t, t + step * 8 / 10, i == 0 && w.empty()});
+            t += step;
+        }
+        t += static_cast<TimeUs>(pauseAfter * 1e6);
+    };
+    while (t < 40'000'000) say("und dann haben wir das hier so gemacht.", 1.4, 1.5);
+    const TimeUs hot = t;
+    say("Warum macht fast jeder diesen Fehler beim Schneiden?", 3.0, 0.2);
+    while (t < hot + 32'000'000) say("Der Trick ist wirklich einfach und spart dir sofort eine Stunde Arbeit!", 3.0, 0.25);
+    while (t < 140'000'000) say("Das ist ein ganz normaler Satz mit einer normalen Länge.", 2.2, 0.6);
+    const auto h = findHighlights(w, 20'000'000, 60'000'000, 3);
+    for (const auto& x : h) std::printf("Highlight %.1f–%.1f s (%.2f, %s): %s\n", x.start / 1e6, x.end / 1e6, x.score, x.reason.c_str(), x.preview.c_str());
+    CHECK(h.size() == 3);
+    CHECK(!h.empty() && std::abs(h[0].start / 1e6 - hot / 1e6) < 0.5 && h[0].preview.rfind("Warum", 0) == 0);
+    for (const auto& x : h) CHECK(x.end - x.start >= 20'000'000 && x.end - x.start <= 61'000'000);
+}
+
 // Multicam nach Sprecher: A spricht 0–5 s, B 5–12 s (A ruft bei 8 s kurz dazwischen), dann Stille
 void testSpeakerCuts() {
     const std::size_t n = 200;   // 20 s à 100 ms
@@ -1943,6 +1978,7 @@ int main() {
     testMulticam();
     testVoiceEnhance();
     testSpeakerCuts();
+    testHighlights();
     testDjTransitions();
     testDemucs();
     testCaptions();

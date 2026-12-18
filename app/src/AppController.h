@@ -37,6 +37,7 @@ class AppController : public QObject {
     Q_PROPERTY(QString formatInfo READ formatInfo NOTIFY projectChanged)
     Q_PROPERTY(int projectWidth READ projectWidth NOTIFY projectChanged)
     Q_PROPERTY(bool projectHdr READ projectHdr WRITE setProjectHdr NOTIFY projectChanged)
+    Q_PROPERTY(QVariantList highlights READ highlights NOTIFY highlightsChanged)
     Q_PROPERTY(bool hasHdrMedia READ hasHdrMedia NOTIFY projectChanged)
     Q_PROPERTY(int projectHeight READ projectHeight NOTIFY projectChanged)
     Q_PROPERTY(int projectFps READ projectFps NOTIFY projectChanged)
@@ -371,6 +372,15 @@ public:
     Q_INVOKABLE bool cutTextWords(int first, int last);   // Positionen in textWords()
     Q_INVOKABLE int cutFillerWords();
     Q_INVOKABLE void clearTranscript();
+    // Highlights für Shorts (erkennt vorher den Text, falls nötig)
+    Q_INVOKABLE bool findHighlights(double minSec, double maxSec);
+    QVariantList highlights() const { return m_highlights; }
+    // Short als eigenes Projekt anlegen (Original bleibt); liefert den Pfad
+    Q_INVOKABLE QString createShort(int index, bool vertical);
+    // danach öffnen: Hochformat-Reframe und Untertitel aus dem Text
+    Q_INVOKABLE bool openShort(const QString& path, bool vertical, bool subtitles);
+    // Untertitel direkt aus dem Text-Schnitt-Transkript (ohne neue Erkennung)
+    Q_INVOKABLE int subtitlesFromTranscript(int style);
     Q_INVOKABLE bool exportSubtitles(const QString& path);
     Q_INVOKABLE bool importSubtitles(const QString& path, int style = 0);
     // KI-Freistellung: 0 schnell (mitgeliefert), 1 Personen beste Qualität (Download)
@@ -480,6 +490,7 @@ public:
 
 signals:
     void projectChanged();
+    void highlightsChanged();
     void fileChanged();
     void positionChanged();
     void playingChanged();
@@ -552,6 +563,9 @@ private:
     bool m_dirty = false;
     QString m_selected;
     bool cutTextRanges(const std::vector<loggx::TimeRange>& ranges, const QString& what);
+    QVariantList m_highlights;
+    double m_pendingHighlights[2] = {0, 0};   // nach der Texterkennung suchen (min, max)
+    void computeHighlights(double minSec, double maxSec);
     QString m_status;
 
     loggx::TimeUs m_position = 0;

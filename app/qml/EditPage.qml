@@ -12,6 +12,7 @@ Item {
     signal subtitlesRequested()
     signal pausesRequested()
     signal duckRequested()
+    signal shortsRequested()
     property int leftTab: 0   // 0 Medien, 1 Text
     signal openPage(int page)
 
@@ -217,6 +218,14 @@ Item {
                             onClicked: editRoot.pausesRequested()
                             ToolTip.visible: hovered
                             ToolTip.text: qsTr("Pausen und „äh“ automatisch rausschneiden – alle Spuren rücken nach")
+                        }
+                        Button {
+                            text: qsTr("Shorts")
+                            icon.name: "sparkles"
+                            flat: true
+                            onClicked: editRoot.shortsRequested()
+                            ToolTip.visible: hovered
+                            ToolTip.text: qsTr("Die besten 20–60 Sekunden finden und als Short (Hochformat, Untertitel) anlegen")
                         }
                         Button {
                             text: qsTr("Ducking")

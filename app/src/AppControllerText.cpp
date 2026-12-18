@@ -1,6 +1,10 @@
 // AppController: Schneiden per Text (Transkript-Wörter markieren und löschen)
 #include <algorithm>
 
+#include <QDir>
+#include <QFileInfo>
+#include <QStandardPaths>
+
 #include "AppController.h"
 #include "ModelManager.h"
 
@@ -89,6 +93,10 @@ bool AppController::transcribeForText(int quality, const QString& language) {
                         return true;
                     });
                     setStatus(tr("%1 Wörter erkannt – Wörter markieren und mit Entf rausschneiden").arg(words->size()));
+                    if (m_pendingHighlights[1] > 0) {
+                        computeHighlights(m_pendingHighlights[0], m_pendingHighlights[1]);
+                        m_pendingHighlights[0] = m_pendingHighlights[1] = 0;
+                    }
                 });
     }, [this](const QString& e) { setStatus(tr("Sprachmodell nicht verfügbar: %1").arg(e)); });
     return true;
@@ -158,4 +166,80 @@ void AppController::clearTranscript() {
         p.transcript.clear();
         return true;
     });
+}
+
+// ------------------------------------------------------------ Highlights / Shorts
+
+bool AppController::findHighlights(double minSec, double maxSec) {
+    if (m_task) return false;
+    if (maxSec < minSec) std::swap(minSec, maxSec);
+    if (m_project.transcript.empty()) {
+        m_pendingHighlights[0] = minSec;
+        m_pendingHighlights[1] = maxSec;
+        if (transcribeForText(1, QString())) return true;
+        m_pendingHighlights[0] = m_pendingHighlights[1] = 0;
+        return false;
+    }
+    computeHighlights(minSec, maxSec);
+    return true;
+}
+
+void AppController::computeHighlights(double minSec, double maxSec) {
+    const auto placed = placeTextWords(m_project, m_project.transcript);
+    std::vector<HighlightWord> words;
+    words.reserve(placed.size());
+    for (const PlacedWord& p : placed) {
+        const TextWord& w = m_project.transcript[static_cast<std::size_t>(p.index)];
+        words.push_back({w.text, p.start, p.end, w.paragraph});
+    }
+    const auto found = loggx::findHighlights(words, static_cast<TimeUs>(minSec * kSecond), static_cast<TimeUs>(maxSec * kSecond), 5);
+    m_highlights.clear();
+    for (const Highlight& h : found)
+        m_highlights << QVariantMap{{QStringLiteral("start"), static_cast<double>(h.start) / kSecond},
+                                    {QStringLiteral("end"), static_cast<double>(h.end) / kSecond},
+                                    {QStringLiteral("score"), h.score},
+                                    {QStringLiteral("preview"), qstr(h.preview)},
+                                    {QStringLiteral("reason"), qstr(h.reason)}};
+    emit highlightsChanged();
+    setStatus(found.empty() ? tr("Keine passenden Abschnitte gefunden (zu kurz oder kein Text)")
+                            : tr("%1 Highlights gefunden – ansehen, dann „Als Short anlegen“").arg(found.size()));
+}
+
+QString AppController::createShort(int index, bool vertical) {
+    if (index < 0 || index >= m_highlights.size()) return {};
+    const QVariantMap h = m_highlights.at(index).toMap();
+    const TimeUs a = static_cast<TimeUs>(h.value(QStringLiteral("start")).toDouble() * kSecond);
+    const TimeUs b = static_cast<TimeUs>(h.value(QStringLiteral("end")).toDouble() * kSecond);
+    Project p = m_project;
+    if (b < p.duration()) p.rippleDeleteRange(b, p.duration());
+    if (a > 0) p.rippleDeleteRange(0, a);
+    if (vertical) {
+        p.width = 1080;
+        p.height = 1920;
+    }
+    QString folder = m_filePath.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::MoviesLocation) + QStringLiteral("/LoggX Shorts")
+                                          : QFileInfo(m_filePath).absolutePath();
+    if (!QDir().mkpath(folder)) {
+        setStatus(tr("Ordner kann nicht angelegt werden: %1").arg(folder));
+        return {};
+    }
+    QString path;
+    for (int n = index + 1;; ++n) {
+        path = folder + QLatin1Char('/') + projectName() + tr(" – Short %1.loggx").arg(n);
+        if (!QFileInfo::exists(path)) break;
+    }
+    std::string error;
+    if (!p.saveFile(str(path), &error)) {
+        setStatus(tr("Short nicht gespeichert: %1").arg(qstr(error)));
+        return {};
+    }
+    setStatus(tr("Short gespeichert: %1").arg(QDir::toNativeSeparators(path)));
+    return path;
+}
+
+bool AppController::openShort(const QString& path, bool vertical, bool subtitles) {
+    if (!openProjectFile(path)) return false;
+    if (subtitles) subtitlesFromTranscript(1);
+    if (vertical) autoReframe(m_project.width, m_project.height, false, 1);
+    return true;
 }

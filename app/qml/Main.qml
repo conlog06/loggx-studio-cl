@@ -49,6 +49,7 @@ ApplicationWindow {
         if (showDialog === "duck") duckDialog.open()
         else if (showDialog === "pause") pauseDialog.open()
         else if (showDialog === "stream") streamDialog.open()
+        else if (showDialog === "shorts") shortsDialog.open()
     }
     // Aus dem DJ-Bereich: Track im Musik-Editor öffnen
     Connections {
@@ -337,6 +338,97 @@ ApplicationWindow {
         }
     }
 
+    // Highlights → Shorts
+    Dialog {
+        id: shortsDialog
+        title: qsTr("Highlights für Shorts")
+        modal: true
+        anchors.centerIn: parent
+        width: 640
+        height: Math.min(window.height - 80, 620)
+        readonly property var ranges: [[15, 30], [20, 60], [30, 90]]
+        footer: DialogButtonBox {
+            Button { text: qsTr("Schließen"); DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+        }
+        contentItem: ColumnLayout {
+            spacing: 10
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                color: Theme.dim
+                text: qsTr("Sucht im gesprochenen Text die stärksten Abschnitte aus ganzen Sätzen: dicht gesprochen, wenig Pausen, starker Einstieg (Frage, Aufhänger), Ausrufe oder Lachen. Ein Short wird als eigenes Projekt angelegt – dein Original bleibt unverändert.")
+            }
+            RowLayout {
+                spacing: 8
+                Label { text: qsTr("Länge") }
+                ComboBox { id: shortLen; model: [qsTr("15–30 s"), qsTr("20–60 s"), qsTr("30–90 s")]; currentIndex: 1 }
+                CheckBox { id: shortVertical; text: qsTr("Hochformat 9:16"); checked: true }
+                CheckBox { id: shortSubs; text: qsTr("Untertitel"); checked: true }
+                Item { Layout.fillWidth: true }
+                Button {
+                    text: app.highlights.length > 0 ? qsTr("Neu suchen") : qsTr("Suchen")
+                    highlighted: true
+                    enabled: !app.working
+                    onClicked: app.findHighlights(shortsDialog.ranges[shortLen.currentIndex][0], shortsDialog.ranges[shortLen.currentIndex][1])
+                }
+            }
+            Label {
+                visible: app.highlights.length === 0
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                color: Theme.faint
+                text: app.working ? qsTr("Läuft … (Fortschritt unten in der Statusleiste)") : qsTr("Noch nichts gesucht. Ohne erkannten Text wird er zuerst erkannt (Sprachmodell).")
+            }
+            ListView {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                spacing: 6
+                model: app.highlights
+                ScrollBar.vertical: ScrollBar {}
+                delegate: Rectangle {
+                    required property int index
+                    required property var modelData
+                    width: ListView.view.width - 12
+                    height: col.implicitHeight + 16
+                    radius: 6
+                    color: Theme.panel2
+                    border.color: Theme.border
+                    function fmt(s) { const m = Math.floor(s / 60); return m + ":" + String(Math.floor(s % 60)).padStart(2, "0") }
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.margins: 8
+                        spacing: 10
+                        ColumnLayout {
+                            id: col
+                            Layout.fillWidth: true
+                            spacing: 2
+                            Label {
+                                text: (index + 1) + ".  " + fmt(modelData.start) + " – " + fmt(modelData.end)
+                                      + "  (" + Math.round(modelData.end - modelData.start) + " s)  ·  " + modelData.reason
+                                font.bold: true
+                            }
+                            Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.dim; text: "„" + modelData.preview + "“" }
+                        }
+                        Button { text: qsTr("Ansehen"); flat: true; onClicked: { app.seek(modelData.start); app.play() } }
+                        Button {
+                            text: qsTr("Als Short anlegen")
+                            highlighted: true
+                            enabled: !app.working
+                            onClicked: {
+                                const path = app.createShort(index, shortVertical.checked)
+                                if (path === "") return
+                                const vert = shortVertical.checked, subs = shortSubs.checked
+                                shortsDialog.close()
+                                window.guarded(function () { app.openShort(path, vert, subs) })
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // Auto-Ducking: Musik leiser bei Sprache
     Dialog {
         id: duckDialog
@@ -478,6 +570,8 @@ ApplicationWindow {
                          ToolTip.visible: hovered; ToolTip.text: qsTr("Vorhandene Untertitel im gewählten Stil neu setzen") }
                 Button { text: qsTr("Als SRT speichern …"); enabled: app.subtitleCount > 0; onClicked: srtSaveDialog.open() }
                 Button { text: qsTr("SRT laden …"); onClicked: srtOpenDialog.open() }
+                Button { text: qsTr("Aus Text-Schnitt"); visible: app.textWords().length > 0; onClicked: app.subtitlesFromTranscript(subStyle.currentIndex)
+                         ToolTip.visible: hovered; ToolTip.text: qsTr("Untertitel sofort aus dem schon erkannten Text setzen") }
             }
         }
     }
@@ -779,6 +873,7 @@ ApplicationWindow {
             onSubtitlesRequested: subtitleDialog.open()
             onPausesRequested: pauseDialog.open()
             onDuckRequested: duckDialog.open()
+            onShortsRequested: shortsDialog.open()
             onOpenPage: function (p) { window.page = p }
         }
         ColorPage {}
