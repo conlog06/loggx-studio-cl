@@ -27,6 +27,7 @@
 #include "CrashReport.h"
 #include "DjController.h"
 #include "DjVideoMix.h"
+#include "VideoRecorder.h"
 #include "LiveStreamer.h"
 #include "DjMidi.h"
 #include "Updater.h"
@@ -642,6 +643,51 @@ int main(int argc, char** argv) {
             q.deleteProxies();
             for (const auto& a : q.project().assets) CHECK(a.proxy.empty());
             q.discardRecovery();
+        }
+        // Aufnahme: Bilder einspeisen wie von Bildschirm und Webcam, auf die Timeline legen
+        {
+            QElapsedTimer clock;
+            clock.start();
+            VideoRecorder scr(dir.filePath("bild.mkv"), 30, clock), cam(dir.filePath("cam.mkv"), 30, clock);
+            scr.start();
+            cam.start();
+            int n = 0;
+            QTimer feed;
+            QObject::connect(&feed, &QTimer::timeout, [&] {
+                QImage im(641, 361, QImage::Format_RGB32);   // ungerade Größe wie bei manchen Fenstern
+                im.fill(QColor::fromHsv((n * 7) % 360, 200, 220));
+                scr.push(im);
+                if (n > 10) cam.push(im.scaled(320, 240));
+                ++n;
+            });
+            feed.start(40);
+            waitFor([&] { return clock.elapsed() > 2500; }, 5000);
+            scr.finish();
+            cam.finish();
+            loggx::MediaAsset a;
+            CHECK(scr.error().isEmpty() && loggx::probeMedia(scr.path().toStdString(), a));
+            std::printf("Aufnahme: %dx%d %.2f s, Webcam ab %.2f s\n", a.width, a.height, a.duration / 1e6, cam.startSeconds());
+            CHECK(a.width == 640 && a.height == 360 && std::abs(a.duration / 1e6 - (2.5 - scr.startSeconds())) < 0.25);
+            AppController q;
+            q.newFromTemplate(false, 1280, 720, 30, 120);
+            CHECK(q.placeCaptured({{scr.path(), scr.startSeconds(), 0}, {cam.path(), cam.startSeconds(), 1}}, 1'000'000) == 2);
+            const loggx::Clip *cs = nullptr, *cc = nullptr;
+            std::size_t ts = 0, tc = 0;
+            for (std::size_t t = 0; t < q.project().tracks.size(); ++t)
+                for (const auto& c : q.project().tracks[t].clips) (c.scale < 0.5 ? cc : cs) = &c, (c.scale < 0.5 ? tc : ts) = t;
+            CHECK(cs && cc && cs->start == 1'000'000 && tc < ts);   // Webcam liegt darüber
+            if (cs && cc) CHECK(std::abs((cc->start - cs->start) / 1e6 - (cam.startSeconds() - scr.startSeconds())) < 0.01);
+        }
+        // Echte Bildschirmaufnahme (nur auf Wunsch: braucht Qt 6.5+ und einen Bildschirm)
+        if (!qgetenv("LOGGX_CAPTURE_TEST").isEmpty()) {
+            AppController q;
+            q.newFromTemplate(false, 1280, 720, 30, 120);
+            CHECK(q.captureScreens().size() >= 1);
+            CHECK(q.startCapture(0, -1, false, 30) && q.capturing());
+            waitFor([&] { return q.captureSeconds() > 3.0; }, 6000);
+            q.stopCapture();
+            std::printf("Bildschirm: %s, Länge %.2f s\n", qPrintable(q.status()), q.duration());
+            CHECK(q.duration() > 2.0);
         }
         // Beispielprojekt, Warteschlange, Absturzbericht
         {

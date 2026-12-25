@@ -14,6 +14,7 @@
   <key>CFBundleVersion</key><string>${MACOSX_BUNDLE_SHORT_VERSION_STRING}</string>
   <key>LSMinimumSystemVersion</key><string>12.0</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSCameraUsageDescription</key><string>LXStudio nimmt die Webcam für dein Video auf, wenn du eine Aufnahme startest.</string>
   <key>NSMicrophoneUsageDescription</key><string>LXStudio nimmt über das Mikrofon Gesang und Instrumente auf.</string>
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>NSSupportsAutomaticGraphicsSwitching</key><true/>

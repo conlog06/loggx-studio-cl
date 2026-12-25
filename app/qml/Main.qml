@@ -54,6 +54,7 @@ ApplicationWindow {
         else if (showDialog === "pause") pauseDialog.open()
         else if (showDialog === "stream") streamDialog.open()
         else if (showDialog === "shorts") shortsDialog.open()
+        else if (showDialog === "capture") captureDialog.open()
     }
     // Aus dem DJ-Bereich: Track im Musik-Editor öffnen
     Connections {
@@ -392,6 +393,47 @@ ApplicationWindow {
             CheckBox { id: pauseFillers; text: qsTr("Auch „äh“, „ähm“ entfernen (Spracherkennung, langsamer)"); enabled: app.subtitlesAvailable }
             Item { width: 1 }
             CheckBox { id: pauseOnlySel; text: qsTr("Nur der gewählte Clip") }
+        }
+    }
+
+    // Bildschirm/Webcam/Mikrofon aufnehmen
+    Dialog {
+        id: captureDialog
+        title: qsTr("Aufnehmen")
+        modal: true
+        anchors.centerIn: parent
+        width: 500
+        onAboutToShow: {
+            capScreen.model = [qsTr("Kein Bildschirm")].concat(app.captureScreens())
+            capCam.model = [qsTr("Keine Webcam")].concat(app.captureCameras())
+            capScreen.currentIndex = app.screenCaptureAvailable && capScreen.model.length > 1 ? 1 : 0
+        }
+        footer: DialogButtonBox {
+            Button { text: qsTr("Aufnahme starten"); highlighted: true; enabled: capScreen.currentIndex > 0 || capCam.currentIndex > 0 || capMic.checked; DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole }
+            Button { text: qsTr("Abbrechen"); DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+        }
+        onAccepted: if (app.startCapture(capScreen.currentIndex - 1, capCam.currentIndex - 1, capMic.checked, [30, 60][capFps.currentIndex]) && capMin.checked && capScreen.currentIndex > 0) window.showMinimized()
+        contentItem: GridLayout {
+            columns: 2
+            columnSpacing: 12
+            rowSpacing: 8
+            Label { text: qsTr("Bildschirm") }
+            ComboBox { id: capScreen; Layout.fillWidth: true; enabled: app.screenCaptureAvailable }
+            Label { text: qsTr("Webcam") }
+            ComboBox { id: capCam; Layout.fillWidth: true }
+            Label { text: qsTr("Bilder/s") }
+            ComboBox { id: capFps; Layout.fillWidth: true; model: ["30", "60"] }
+            Item { width: 1 }
+            CheckBox { id: capMic; text: qsTr("Mikrofon"); checked: true }
+            Item { width: 1 }
+            CheckBox { id: capMin; text: qsTr("LXStudio beim Aufnehmen minimieren"); checked: true }
+            Label {
+                Layout.columnSpan: 2
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                color: Theme.dim
+                text: qsTr("Zum Beenden LXStudio wieder öffnen und „Stopp“ drücken. Bildschirm, Webcam und Ton landen auf eigenen Spuren am Abspielkopf, die Webcam klein unten rechts. Der Ton des Computers (Spiel, Musik) wird nicht mit aufgenommen.")
+            }
         }
     }
 
@@ -958,6 +1000,7 @@ ApplicationWindow {
             onPausesRequested: pauseDialog.open()
             onDuckRequested: duckDialog.open()
             onShortsRequested: shortsDialog.open()
+            onCaptureRequested: captureDialog.open()
             onOpenPage: function (p) { window.page = p }
         }
         ColorPage {}

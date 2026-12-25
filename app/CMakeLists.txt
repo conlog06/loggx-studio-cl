@@ -15,6 +15,8 @@ qt_add_executable(loggx-studio
   src/AppControllerAudioTools.cpp
   src/AppControllerText.cpp
   src/AppControllerExtras.cpp
+  src/AppControllerCapture.cpp
+  src/VideoRecorder.cpp src/VideoRecorder.h
   src/CrashReport.cpp src/CrashReport.h
   src/LiveStreamer.cpp src/LiveStreamer.h
   src/ModelManager.cpp src/ModelManager.h
@@ -161,6 +163,8 @@ if(LOGGX_BUILD_TESTS)
     src/AppControllerAudioTools.cpp
     src/AppControllerText.cpp
     src/AppControllerExtras.cpp
+    src/AppControllerCapture.cpp
+    src/VideoRecorder.cpp src/VideoRecorder.h
     src/CrashReport.cpp src/CrashReport.h
     src/LiveStreamer.cpp src/LiveStreamer.h
     src/DjVideoMix.cpp src/DjVideoMix.h

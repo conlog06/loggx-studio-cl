@@ -29,6 +29,7 @@
 class QAudioSink;
 class QNetworkAccessManager;
 
+struct CaptureSession;
 class AppController : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString projectName READ projectName WRITE setProjectName NOTIFY projectChanged)
@@ -66,6 +67,9 @@ class AppController : public QObject {
     Q_PROPERTY(double exportProgress READ exportProgress NOTIFY exportChanged)
     Q_PROPERTY(QVariantList exportQueue READ exportQueue NOTIFY queueChanged)
     Q_PROPERTY(bool queueRunning READ queueRunning NOTIFY queueChanged)
+    Q_PROPERTY(bool screenCaptureAvailable READ screenCaptureAvailable CONSTANT)
+    Q_PROPERTY(bool capturing READ capturing NOTIFY captureChanged)
+    Q_PROPERTY(double captureSeconds READ captureSeconds NOTIFY captureChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(bool stretchAvailable READ stretchAvailable CONSTANT)
     Q_PROPERTY(double bpm READ bpm WRITE setBpm NOTIFY projectChanged)
@@ -299,6 +303,20 @@ public:
     double micLevel() const { return m_micLevel; }
     Q_INVOKABLE bool startMicRecording();
     Q_INVOKABLE void stopMicRecording();
+    // Bildschirm, Webcam, Mikrofon (−1 = nicht aufnehmen); landet am Abspielkopf
+    Q_INVOKABLE QStringList captureScreens() const;
+    Q_INVOKABLE QStringList captureCameras() const;
+    Q_INVOKABLE bool startCapture(int screen, int camera, bool microphone, int fps);
+    Q_INVOKABLE void stopCapture();
+    bool screenCaptureAvailable() const;
+    bool capturing() const { return m_capture != nullptr; }
+    double captureSeconds() const;
+    struct CapturedFile {
+        QString path;
+        double start = 0;   // Sekunden ab Aufnahmebeginn
+        int kind = 0;       // 0 Bildschirm, 1 Webcam, 2 Mikrofon
+    };
+    int placeCaptured(const std::vector<CapturedFile>& files, loggx::TimeUs at);
 
     // ---- Tonart, Tempo, Stimme (ausgewählter Audio-/Video-Clip)
     bool working() const { return m_task != nullptr || m_downloading; }
@@ -524,6 +542,7 @@ signals:
     void projectChanged();
     void highlightsChanged();
     void queueChanged();
+    void captureChanged();
     void fileChanged();
     void positionChanged();
     void playingChanged();
@@ -594,6 +613,7 @@ private:
         int state = 0;   // 0 wartet, 1 läuft, 2 fertig, 3 Fehler
         QString message;
     };
+    std::shared_ptr<CaptureSession> m_capture;
     std::vector<QueuedExport> m_queue;
     bool m_queueRunning = false;
     bool enqueue(const loggx::Project& project, const QString& path, int width, int height, int codec, int quality, bool hdr);

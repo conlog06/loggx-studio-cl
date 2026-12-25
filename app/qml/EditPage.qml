@@ -13,6 +13,7 @@ Item {
     signal pausesRequested()
     signal duckRequested()
     signal shortsRequested()
+    signal captureRequested()
     property int leftTab: 0   // 0 Medien, 1 Text
     signal openPage(int page)
 
@@ -218,6 +219,15 @@ Item {
                             onClicked: editRoot.pausesRequested()
                             ToolTip.visible: hovered
                             ToolTip.text: qsTr("Pausen und „äh“ automatisch rausschneiden – alle Spuren rücken nach")
+                        }
+                        Button {
+                            text: app.capturing ? qsTr("Stopp %1:%2").arg(Math.floor(app.captureSeconds / 60)).arg(String(Math.floor(app.captureSeconds % 60)).padStart(2, "0")) : qsTr("Aufnehmen")
+                            icon.name: "mic"
+                            flat: !app.capturing
+                            highlighted: app.capturing
+                            onClicked: app.capturing ? app.stopCapture() : editRoot.captureRequested()
+                            ToolTip.visible: hovered
+                            ToolTip.text: qsTr("Bildschirm, Webcam und Mikrofon direkt auf die Timeline aufnehmen")
                         }
                         Button {
                             text: qsTr("Shorts")
