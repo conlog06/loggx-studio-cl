@@ -2,7 +2,7 @@
 
 Videoschnitt, Musikbearbeitung und Auflegen in einem Programm – für macOS und Windows 11 (Linux läuft ebenfalls). (Bis 0.6 hieß das Programm „LoggX Studio“; Projekte, Einstellungen und die DJ-Bibliothek bleiben erhalten.)
 
-Dieses Repository enthält die **MVP-Vorschau 0.23**: Bildschirm- und Webcam-Aufnahme, Stabilisieren, Tempo-Rampen und flüssige Zeitlupe, Sticker und Emojis, zusammengefasste Clips, Text vorlesen, KI-Hochskalieren, Akkord-Helfer, Export-Warteschlange, DDJ-400 und DDJ-FLX6; davor (0.22): Schneiden per Text, Shorts aus den besten Stellen, Sprache verbessern, Multicam nach Sprecher, Mastering wie ein Referenz-Track, Proxys für 4K/8K, DJ-Live-Streaming und Video-DJ, Untertitel übersetzen; (0.21): Pausen und „äh“ automatisch rausschneiden, Auto-Ducking, Mikrofon-Latenzausgleich, alle Effekte und Übergänge auf der Grafikkarte über Metal/DirectX 12/Vulkan, HDR aus echtem HDR-Material (PQ/HLG), HLS-Streams (.m3u8) und M3U-Playlists, DJ mit wechselndem Tempo und Mix-Aufnahme mit Tracklist; dazu automatische Untertitel (Whisper, offline), Rechnen auf der Grafikkarte (OpenGL-Effekte, Hardware-Dekodierung), Auto-Reframe „Alles zeigen“ mit unscharfem Hintergrund, Vorlagen-Marktplatz, KI-Stems mit HTDemucs v4, flüssigere DJ-Übergänge mit Auto-Mix und Takt-Wellenformen wie rekordbox, KI-Freistellung, AV1-Videos, Performance-Pads wie bei rekordbox (Pad FX, Stems am FLX4), HDR-Export (HLG), AV1-Export, Masken-Tracking, KI-Freistellung, Auto-Reframe, Multicam, RAW-Fotos, Audio-Plugins (CLAP/VST3/AU), Vorlagen-Pakete, Mastering-Assistent, Auto-Update; DJ als eigener Modus mit **Pioneer DDJ-FLX4** und MIDI-Learn, Sampler, Key Shift/Key Sync, neue Tempo-Erkennung, Einstellungen, Rechtsklick-Menüs, außerdem Startbildschirm, neues Design, Video- **und reine Musikprojekte**, Übergänge, Beat-Erkennung, Aufnahme per Tastatur oder MIDI-Keyboard, Audio-/Stem-/MIDI-Export und ein Lizenzsystem mit Admin-Bereich. Fertig ist das Produkt noch nicht (siehe „Was noch fehlt“).
+Dieses Repository enthält die **MVP-Vorschau 0.24**: Live-Modus wie OBS (Szenen, Quellen, Mischpult, Streaming zu Twitch, YouTube und mehr zugleich); davor (0.23): Bildschirm- und Webcam-Aufnahme, Stabilisieren, Tempo-Rampen und flüssige Zeitlupe, Sticker und Emojis, zusammengefasste Clips, Text vorlesen, KI-Hochskalieren, Akkord-Helfer, Export-Warteschlange, DDJ-400 und DDJ-FLX6; davor (0.22): Schneiden per Text, Shorts aus den besten Stellen, Sprache verbessern, Multicam nach Sprecher, Mastering wie ein Referenz-Track, Proxys für 4K/8K, DJ-Live-Streaming und Video-DJ, Untertitel übersetzen; (0.21): Pausen und „äh“ automatisch rausschneiden, Auto-Ducking, Mikrofon-Latenzausgleich, alle Effekte und Übergänge auf der Grafikkarte über Metal/DirectX 12/Vulkan, HDR aus echtem HDR-Material (PQ/HLG), HLS-Streams (.m3u8) und M3U-Playlists, DJ mit wechselndem Tempo und Mix-Aufnahme mit Tracklist; dazu automatische Untertitel (Whisper, offline), Rechnen auf der Grafikkarte (OpenGL-Effekte, Hardware-Dekodierung), Auto-Reframe „Alles zeigen“ mit unscharfem Hintergrund, Vorlagen-Marktplatz, KI-Stems mit HTDemucs v4, flüssigere DJ-Übergänge mit Auto-Mix und Takt-Wellenformen wie rekordbox, KI-Freistellung, AV1-Videos, Performance-Pads wie bei rekordbox (Pad FX, Stems am FLX4), HDR-Export (HLG), AV1-Export, Masken-Tracking, KI-Freistellung, Auto-Reframe, Multicam, RAW-Fotos, Audio-Plugins (CLAP/VST3/AU), Vorlagen-Pakete, Mastering-Assistent, Auto-Update; DJ als eigener Modus mit **Pioneer DDJ-FLX4** und MIDI-Learn, Sampler, Key Shift/Key Sync, neue Tempo-Erkennung, Einstellungen, Rechtsklick-Menüs, außerdem Startbildschirm, neues Design, Video- **und reine Musikprojekte**, Übergänge, Beat-Erkennung, Aufnahme per Tastatur oder MIDI-Keyboard, Audio-/Stem-/MIDI-Export und ein Lizenzsystem mit Admin-Bereich. Fertig ist das Produkt noch nicht (siehe „Was noch fehlt“).
 
 ![Startbildschirm](docs/start.png)
 
@@ -126,6 +126,21 @@ Dieses Repository enthält die **MVP-Vorschau 0.23**: Bildschirm- und Webcam-Auf
 | ![Farbe](docs/farbe.png) | ![Export](docs/export.png) |
 | **Lizenz & Admin** | |
 | ![Admin](docs/admin.png) | |
+
+## Live-Modus: streamen und aufnehmen (neu in 0.24)
+
+Oben auf **Live** (oder Strg+Tab).
+
+- **Szenen und Quellen**: Bildschirm, einzelnes Fenster, Webcam, Bilder, Videos, Text, Farbflächen, Twitch-Chat. Verschieben und Ziehen direkt im Bild (rastet an Rändern und Mitte ein, Alt = frei, Umschalt = verzerren), Beschneiden, runde Ecken, Spiegeln, Deckkraft, **Greenscreen**. ✦ legt fertige Szenen an (Start, Spiel, Webcam, Pause, Ende).
+- **Text mit Platzhaltern**: `{uhr}`, `{datum}`, `{live}` (Dauer), `{song}` (aus dem DJ-Modus), `{bis 20:15}` (Countdown).
+- **Übergänge**: Schnitt, Überblenden, Schieben, Wischen. **Studio-Modus**: erst in der Vorschau vorbereiten, dann auf Sendung.
+- **Ton**: Mikrofon, Computer-Ton, DJ-Modus und Videos, je mit Regler, Stumm, Pegel, Rauschsperre und Verzögerung. Der Computer-Ton ist unter Windows eingebaut; auf dem Mac braucht er „BlackHole“, unter Linux den „Monitor“ der Ausgabe.
+- **Ziele**: Twitch, YouTube, Kick, Facebook, TikTok (nur mit Freischaltung durch TikTok) oder ein eigener RTMP/RTMPS-Server, **mehrere zugleich**. Bricht eins ab, verbindet es sich neu, die anderen laufen weiter. Den Stream-Schlüssel holst du auf der Plattform; gemerkt wird er nur auf Wunsch und dann unverschlüsselt auf dem Rechner.
+- **Aufnahme** (MKV) allein oder neben dem Stream, danach per Klick im Schnitt; **Replay** sichert die letzten 10–300 Sekunden.
+- **Tasten**: 1–9 Szenen, Eingabe = auf Sendung. Unter Windows auch im Spiel: Strg+Alt+1–9 Szene, +M Mikrofon, +R Replay, +A Aufnahme.
+- Kodiert wird auf der Grafikkarte (NVIDIA, AMD, Apple), sonst auf dem Prozessor. Alle Ziele bekommen dasselbe Bild mit derselben Bitrate.
+
+Was OBS kann und hier fehlt: Browser-Quellen (Alerts von StreamElements und Co.), virtuelle Kamera, Plugins, Spiel-Aufnahme direkt aus der Grafikkarte (bleibt ein Spiel schwarz: randloses Fenster oder ganzen Bildschirm nehmen), Anmelden bei den Plattformen (Titel und Kategorie stellst du dort ein).
 
 ## Neu in 0.23
 

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(LoggXStudio VERSION 0.23.0 LANGUAGES C CXX)
+project(LoggXStudio VERSION 0.24.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -89,7 +89,7 @@ if(EXISTS ${CMAKE_SOURCE_DIR}/license/public_key.txt)
   string(STRIP "${LOGGX_LICENSE_PUBKEY}" LOGGX_LICENSE_PUBKEY)
 endif()
 
-add_library(loggx_media STATIC media/src/Readers.cpp media/src/Exporter.cpp media/src/Raw.cpp media/src/Remux.cpp media/src/ColorConv.cpp)
+add_library(loggx_media STATIC media/src/Readers.cpp media/src/Exporter.cpp media/src/Raw.cpp media/src/Remux.cpp media/src/ColorConv.cpp media/src/LiveOutput.cpp)
 target_include_directories(loggx_media PUBLIC media/include)
 target_link_libraries(loggx_media PUBLIC loggx_core PRIVATE loggx_ffmpeg)
 

@@ -4,6 +4,7 @@
 
 #include <array>
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <vector>
@@ -270,6 +271,9 @@ public:
     Q_INVOKABLE QVariantMap streamSettings() const;
     Q_INVOKABLE void saveStreamSettings(const QVariantMap& settings);
     bool streaming() const { return m_stream != nullptr; }
+    // Live-Modus: Master-Ton mithören (Aufruf im Audio-Thread) und was gerade läuft
+    void setLiveTap(std::function<void(const float*, std::size_t, int rate)> tap);
+    QString nowPlaying() const;
     double streamSeconds() const;
     // Tracklist des letzten/laufenden Mitschnitts: {start, title, artist, path}
     Q_INVOKABLE QVariantList recordTracklist() const;
@@ -496,6 +500,7 @@ private:
     WavWriter* m_writer = nullptr;
     loggx::DjTracklist m_tracklist;
     LiveStreamer* m_stream = nullptr;
+    std::function<void(const float*, std::size_t, int)> m_liveTap;
     bool m_recOn = false;               // unter m_recMutex
     QStringList m_streamHistory;
     QString m_streamNowPath;

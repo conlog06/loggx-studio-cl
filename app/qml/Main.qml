@@ -13,15 +13,23 @@ ApplicationWindow {
     minimumHeight: 680
     visible: true
     color: Theme.bg
-    title: window.djMode ? "LXStudio DJ" : (app.dirty ? "● " : "") + app.projectName + " – LXStudio"
+    title: window.liveMode ? "LXStudio Live" : window.djMode ? "LXStudio DJ" : (app.dirty ? "● " : "") + app.projectName + " – LXStudio"
 
-    property int page: startPage === 6 ? 3 : startPage
+    property int page: startPage === 6 ? 3 : startPage === 7 ? 1 : startPage
     // DJ ist ein eigener Modus in derselben App (oben umschalten)
     property bool djMode: startPage === 6
+    property bool liveMode: startPage === 7
+    onDjModeChanged: if (djMode) liveMode = false
+    onLiveModeChanged: if (liveMode) djMode = false
+    function setMode(m) {   // 0 Studio, 1 DJ, 2 Live
+        djMode = m === 1
+        liveMode = m === 2
+        if (m === 0 && app.showStart && app.duration > 0) app.showStart = false
+    }
     // Während auf der Computertastatur gespielt wird, sind Buchstaben-Kürzel aus.
     readonly property bool playingKeys: studioActive && page === 3 && musicPage.keyboardActive
     // Studio (Video/Musik) sichtbar – Kürzel des Studios nur dann
-    readonly property bool studioActive: !app.showStart && !window.djMode
+    readonly property bool studioActive: !app.showStart && !window.djMode && !window.liveMode
 
     // Arbeitsbereiche: Videoprojekte zeigen alle, Musikprojekte nur die passenden.
     readonly property var workspaces: app.musicMode
@@ -65,7 +73,7 @@ ApplicationWindow {
         function onOpenInEditor(path, bpm) {
             window.guarded(function () {
                 if (app.openAudioInMusicEditor(path, bpm)) {
-                    window.djMode = false
+                    window.setMode(0)
                     window.page = 3
                 }
             })
@@ -73,7 +81,7 @@ ApplicationWindow {
     }
 
     function startTour() {
-        guarded(function () { app.newSampleProject(); window.djMode = false; tour.start() })
+        guarded(function () { app.newSampleProject(); window.setMode(0); tour.start() })
     }
 
     Dialog {
@@ -150,6 +158,12 @@ ApplicationWindow {
     }
 
     onClosing: function (close) {
+        if (live.streaming || live.recording) {   // nicht aus Versehen mitten im Stream beenden
+            close.accepted = false
+            window.setMode(2)
+            liveCloseDialog.open()
+            return
+        }
         if (app.dirty && !closeConfirmed) {
             close.accepted = false
             guarded(function () {
@@ -157,6 +171,20 @@ ApplicationWindow {
                 window.close()
             })
         }
+    }
+
+    Dialog {
+        id: liveCloseDialog
+        title: qsTr("Stream und Aufnahme beenden?")
+        modal: true
+        anchors.centerIn: parent
+        width: 440
+        footer: DialogButtonBox {
+            Button { text: qsTr("Weiterlaufen lassen"); DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+            Button { text: qsTr("Beenden und schließen"); highlighted: true; DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole }
+        }
+        onAccepted: { live.stopRecording(); live.stopStreaming(); window.close() }
+        contentItem: Label { wrapMode: Text.WordWrap; text: qsTr("Du bist noch auf Sendung oder nimmst gerade auf.") }
     }
 
     // ---------------------------------------------------- Tastaturkürzel
@@ -173,8 +201,8 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+Shift+G"; enabled: studioActive; onActivated: app.ungroupSelected() }
     Shortcut { sequence: "Ctrl+D"; enabled: studioActive; onActivated: app.duplicateSelected() }
     Shortcut { sequence: "Ctrl+,"; onActivated: generalSettings.open() }
-    Shortcut { sequence: "Ctrl+Shift+,"; enabled: !window.djMode; onActivated: settingsDialog.open() }
-    Shortcut { sequence: "Ctrl+Tab"; onActivated: window.djMode = !window.djMode }
+    Shortcut { sequence: "Ctrl+Shift+,"; enabled: !window.djMode && !window.liveMode; onActivated: settingsDialog.open() }
+    Shortcut { sequence: "Ctrl+Tab"; onActivated: window.setMode(window.djMode ? 2 : window.liveMode ? 0 : 1) }
     Shortcut { sequence: "Space"; enabled: studioActive; onActivated: app.recording ? app.stopRecording() : app.togglePlay() }
     Shortcut { sequences: ["S", "Ctrl+B"]; enabled: studioActive && !window.playingKeys && !app.musicMode; onActivated: app.splitAtPlayhead() }
     Shortcut { sequence: "Ctrl+B"; enabled: studioActive && app.musicMode; onActivated: app.splitAtPlayhead() }
@@ -947,18 +975,20 @@ ApplicationWindow {
                     anchors.centerIn: parent
                     spacing: 2
                     Repeater {
-                        model: [{ dj: false, text: qsTr("Studio"), icon: "film" }, { dj: true, text: qsTr("DJ"), icon: "disc" }]
+                        model: [{ mode: 0, text: qsTr("Studio"), icon: "film", tone: Theme.accent, tip: qsTr("Studio: Video schneiden und Musik machen (Strg+Tab)") },
+                                { mode: 1, text: qsTr("DJ"), icon: "disc", tone: Theme.warn, tip: qsTr("DJ: auflegen mit zwei Decks (Strg+Tab)") },
+                                { mode: 2, text: qsTr("Live"), icon: "record", tone: Theme.danger, tip: qsTr("Live: streamen und aufnehmen mit Szenen (Strg+Tab)") }]
                         Rectangle {
                             required property var modelData
-                            readonly property bool active: window.djMode === modelData.dj
+                            readonly property bool active: (window.liveMode ? 2 : window.djMode ? 1 : 0) === modelData.mode
                             width: modeText.implicitWidth + 40
                             height: 24
                             radius: 12
-                            color: active ? (modelData.dj ? Theme.alpha(Theme.warn, 0.22) : Theme.alpha(Theme.accent, 0.22)) : modeMouse.containsMouse ? Theme.hover : "transparent"
+                            color: active ? Theme.alpha(modelData.tone, 0.22) : modeMouse.containsMouse ? Theme.hover : "transparent"
                             Row {
                                 anchors.centerIn: parent
                                 spacing: 5
-                                Icon { width: 13; height: 13; anchors.verticalCenter: parent.verticalCenter; name: modelData.icon; color: active ? (modelData.dj ? Theme.warn : Theme.accent) : Theme.dim }
+                                Icon { width: 13; height: 13; anchors.verticalCenter: parent.verticalCenter; name: modelData.icon; color: (active || (modelData.mode === 2 && live.streaming)) ? modelData.tone : Theme.dim }
                                 Label { id: modeText; anchors.verticalCenter: parent.verticalCenter; text: modelData.text; font.pixelSize: 12; font.weight: active ? Font.DemiBold : Font.Normal; color: active ? Theme.text : Theme.dim }
                             }
                             MouseArea {
@@ -966,26 +996,23 @@ ApplicationWindow {
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    window.djMode = modelData.dj
-                                    if (!modelData.dj && app.showStart && app.duration > 0) app.showStart = false
-                                }
+                                onClicked: window.setMode(modelData.mode)
                             }
                             ToolTip.visible: modeMouse.containsMouse
                             ToolTip.delay: 600
-                            ToolTip.text: modelData.dj ? qsTr("DJ: auflegen mit zwei Decks (Strg+Tab)") : qsTr("Studio: Video schneiden und Musik machen (Strg+Tab)")
+                            ToolTip.text: modelData.tip
                         }
                     }
                 }
             }
-            Divider { Layout.leftMargin: 10; Layout.rightMargin: 6; visible: !window.djMode }
-            IconButton { visible: !window.djMode; iconName: "home"; tip: qsTr("Startbildschirm (Strg+Pos1)"); checked: app.showStart; onClicked: app.showStart = !app.showStart }
-            IconButton { visible: !window.djMode; iconName: "folder"; tip: qsTr("Projekt öffnen (Strg+O)"); onClicked: guarded(function () { openDialog.open() }) }
-            IconButton { visible: !window.djMode; iconName: "save"; tip: qsTr("Speichern (Strg+S)"); enabled: app.dirty || app.filePath === ""; onClicked: save() }
-            IconButton { visible: !window.djMode; iconName: "layers"; tip: qsTr("Als Vorlage speichern … (mit Medien, als Paket teilbar)"); onClicked: templateDialog.open() }
-            Divider { Layout.leftMargin: 6; Layout.rightMargin: 6; visible: !window.djMode }
-            IconButton { visible: !window.djMode; iconName: "undo"; tip: qsTr("Rückgängig (Strg+Z)"); enabled: app.canUndo; onClicked: app.undo() }
-            IconButton { visible: !window.djMode; iconName: "redo"; tip: qsTr("Wiederholen (Strg+Y)"); enabled: app.canRedo; onClicked: app.redo() }
+            Divider { Layout.leftMargin: 10; Layout.rightMargin: 6; visible: !window.djMode && !window.liveMode }
+            IconButton { visible: !window.djMode && !window.liveMode; iconName: "home"; tip: qsTr("Startbildschirm (Strg+Pos1)"); checked: app.showStart; onClicked: app.showStart = !app.showStart }
+            IconButton { visible: !window.djMode && !window.liveMode; iconName: "folder"; tip: qsTr("Projekt öffnen (Strg+O)"); onClicked: guarded(function () { openDialog.open() }) }
+            IconButton { visible: !window.djMode && !window.liveMode; iconName: "save"; tip: qsTr("Speichern (Strg+S)"); enabled: app.dirty || app.filePath === ""; onClicked: save() }
+            IconButton { visible: !window.djMode && !window.liveMode; iconName: "layers"; tip: qsTr("Als Vorlage speichern … (mit Medien, als Paket teilbar)"); onClicked: templateDialog.open() }
+            Divider { Layout.leftMargin: 6; Layout.rightMargin: 6; visible: !window.djMode && !window.liveMode }
+            IconButton { visible: !window.djMode && !window.liveMode; iconName: "undo"; tip: qsTr("Rückgängig (Strg+Z)"); enabled: app.canUndo; onClicked: app.undo() }
+            IconButton { visible: !window.djMode && !window.liveMode; iconName: "redo"; tip: qsTr("Wiederholen (Strg+Y)"); enabled: app.canRedo; onClicked: app.redo() }
 
             Item { Layout.fillWidth: true }
             // Projekttyp + Name
@@ -1070,7 +1097,7 @@ ApplicationWindow {
     // Dateien von außen: überall dort, wo kein eigener Ablagebereich ist.
     FileDropArea {
         anchors.fill: parent
-        enabled: !window.djMode
+        enabled: !window.djMode && !window.liveMode
         hint: app.showStart ? qsTr("Ablegen: importieren und schneiden") : qsTr("Ablegen: am Abspielkopf einfügen")
         onFilesDropped: if (app.showStart && app.duration > 0) app.showStart = false
     }
@@ -1078,7 +1105,7 @@ ApplicationWindow {
     // -------------------------------------------------------- Arbeitsbereiche
     StackLayout {
         anchors.fill: parent
-        currentIndex: window.djMode ? 6 : app.showStart ? 5 : window.page
+        currentIndex: window.liveMode ? 7 : window.djMode ? 6 : app.showStart ? 5 : window.page
 
         MediaPage { onImportRequested: importDialog.open(); onMulticamRequested: multicamDialog.open(); onStreamRequested: streamDialog.open() }
         EditPage {
@@ -1105,11 +1132,15 @@ ApplicationWindow {
             onTourRequested: window.startTour()
         }
         DjPage { active: window.djMode }
+        LivePage {
+            active: window.liveMode
+            onEditRequested: function (file) { app.importMedia([file]); window.setMode(0); app.showStart = false; window.page = 1 }
+        }
     }
     TourOverlay {
         id: tour
         onGoTo: function (p) { window.djMode = p === 6; if (p !== 6) window.page = p }
-        onFinished: { app.setTourDone(); window.djMode = false; window.page = 1 }
+        onFinished: { app.setTourDone(); window.setMode(0); window.page = 1 }
     }
 
     // ------------------------------------------------------------ Fußzeile
@@ -1144,7 +1175,7 @@ ApplicationWindow {
             anchors.rightMargin: 14
             anchors.verticalCenter: parent.verticalCenter
             elide: Text.ElideRight
-            text: window.djMode ? dj.status : app.status
+            text: window.liveMode ? live.status : window.djMode ? dj.status : app.status
             color: Theme.dim
         }
         Row {

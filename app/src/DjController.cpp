@@ -1210,7 +1210,7 @@ void DjController::updateTracklist() {
 }
 
 void DjController::updateTap() {
-    if (!m_writer && !m_stream) {
+    if (!m_writer && !m_stream && !m_liveTap) {
         m_mixer.setRecorder(nullptr);
         return;
     }
@@ -1218,7 +1218,29 @@ void DjController::updateTap() {
         std::lock_guard<std::mutex> lock(m_recMutex);
         if (m_recOn) m_recBuffer.insert(m_recBuffer.end(), data, data + frames * 2);
         if (m_stream) m_stream->push(data, frames);
+        if (m_liveTap) m_liveTap(data, frames, m_mixer.sampleRate());
     });
+}
+
+void DjController::setLiveTap(std::function<void(const float*, std::size_t, int)> tap) {
+    {
+        std::lock_guard<std::mutex> lock(m_recMutex);
+        m_liveTap = std::move(tap);
+    }
+    updateTap();
+}
+
+QString DjController::nowPlaying() const {
+    const double xf = m_mixer.crossfader();
+    double best = 0.05;
+    QString out;
+    for (int d = 0; d < 2; ++d) {
+        const auto t = m_mixer.track(d);
+        if (!t || !m_mixer.playing(d)) continue;
+        const double v = m_mixer.fader(d) * std::clamp(d == 0 ? 1.0 - xf : 1.0 + xf, 0.0, 1.0);
+        if (v > best) best = v, out = t->artist.empty() ? qstr(t->title) : qstr(t->artist) + QStringLiteral(" – ") + qstr(t->title);
+    }
+    return out;
 }
 
 bool DjController::startStream(const QString& server, const QString& key, int quality, const QString& title) {

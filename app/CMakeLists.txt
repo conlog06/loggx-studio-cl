@@ -20,6 +20,7 @@ qt_add_executable(loggx-studio
   src/VideoRecorder.cpp src/VideoRecorder.h
   src/CrashReport.cpp src/CrashReport.h
   src/LiveStreamer.cpp src/LiveStreamer.h
+  src/LiveStudio.cpp src/LiveStudio.h src/LiveEngine.cpp src/LiveEngine.h src/LiveScene.cpp src/LiveScene.h src/LiveAudio.cpp src/LiveAudio.h src/LiveDesktopAudio.cpp src/LiveChat.cpp src/LiveChat.h src/LivePreview.cpp src/LivePreview.h
   src/ModelManager.cpp src/ModelManager.h
   src/DjController.cpp src/DjController.h
   src/DjLibraryImport.cpp
@@ -58,6 +59,7 @@ qt_add_resources(loggx-studio "qml"
     qml/FileDropArea.qml
     qml/PreviewBar.qml
     qml/DjPage.qml
+    qml/LivePage.qml
     qml/DjDeck.qml
     qml/Knob.qml
     qml/TimelineMenu.qml
@@ -151,7 +153,7 @@ if(APPLE)
   set_source_files_properties(resources/loggx.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 endif()
 if(WIN32)   # Sprachausgabe (Windows.Media.SpeechSynthesis)
-  target_link_libraries(loggx-studio PRIVATE windowsapp)
+  target_link_libraries(loggx-studio PRIVATE windowsapp ole32 user32)
 endif()
 set(LOGGX_BUILD_NUMBER "0" CACHE STRING "Build-Nummer (CI), für Updates")
 target_compile_definitions(loggx-studio PRIVATE LOGGX_VERSION="${PROJECT_VERSION}" LOGGX_BUILD=${LOGGX_BUILD_NUMBER})
@@ -174,6 +176,7 @@ if(LOGGX_BUILD_TESTS)
     src/VideoRecorder.cpp src/VideoRecorder.h
     src/CrashReport.cpp src/CrashReport.h
     src/LiveStreamer.cpp src/LiveStreamer.h
+    src/LiveStudio.cpp src/LiveStudio.h src/LiveEngine.cpp src/LiveEngine.h src/LiveScene.cpp src/LiveScene.h src/LiveAudio.cpp src/LiveAudio.h src/LiveDesktopAudio.cpp src/LiveChat.cpp src/LiveChat.h
     src/DjVideoMix.cpp src/DjVideoMix.h
     src/ModelManager.cpp src/ModelManager.h
     src/DjController.cpp src/DjController.h
@@ -186,7 +189,7 @@ if(LOGGX_BUILD_TESTS)
   target_include_directories(test_app PRIVATE src ../tests)
   target_link_libraries(test_app PRIVATE loggx_engine loggx_rtmidi Qt6::Core Qt6::Gui Qt6::Multimedia Qt6::Network)
   if(WIN32)
-    target_link_libraries(test_app PRIVATE windowsapp)
+    target_link_libraries(test_app PRIVATE windowsapp ole32 user32)
   endif()
   qt_add_resources(test_app "models" PREFIX "/models" BASE resources/models FILES resources/models/realesr-general-x4v3.onnx resources/models/LICENSE-Real-ESRGAN.txt)
   target_compile_definitions(test_app PRIVATE LOGGX_TEST_PLUGDIR="${CMAKE_BINARY_DIR}/testplugins")

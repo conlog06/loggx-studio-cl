@@ -21,6 +21,7 @@
 #include "Updater.h"
 #include "DjVideo.h"
 #include "DjWaveItem.h"
+#include "LivePreview.h"
 #include "IconItem.h"
 #include "Items.h"
 
@@ -77,6 +78,8 @@ int main(int argc, char** argv) {
     qmlRegisterType<DjWaveItem>("LoggX", 1, 0, "DjWave");
     qmlRegisterType<DjVideoItem>("LoggX", 1, 0, "DjVideo");
     qmlRegisterUncreatableType<DjController>("LoggX", 1, 0, "DjController", QStringLiteral("nur als dj"));
+    qmlRegisterType<LivePreviewItem>("LoggX", 1, 0, "LivePreview");
+    qmlRegisterUncreatableType<LiveStudio>("LoggX", 1, 0, "LiveStudio", QStringLiteral("nur als live"));
     qmlRegisterUncreatableType<DjMidi>("LoggX", 1, 0, "DjMidi", QStringLiteral("nur als djmidi"));
     qmlRegisterUncreatableType<Updater>("LoggX", 1, 0, "Updater", QStringLiteral("nur als updater"));
 
@@ -90,6 +93,7 @@ int main(int argc, char** argv) {
     DjMidi djmidi(&dj);
     Updater updater;
     CrashReport crash;
+    LiveStudio live(&dj);
     QObject::connect(&updater, &Updater::quitRequested, &app, [] { QTimer::singleShot(400, qApp, &QCoreApplication::quit); });
 
     // Aufruf: "LoggX Studio" [projekt.loggx] [--music] [--page N] [--tab N]
@@ -102,7 +106,7 @@ int main(int argc, char** argv) {
     QUrl mainQml(QStringLiteral("qrc:/qml/Main.qml"));
     bool pageGiven = false;
     bool fileGiven = false;
-    int startPage = 1;   // 0 Medien, 1 Schnitt, 2 Farbe, 3 Musik, 4 Export, 6 DJ
+    int startPage = 1;   // 0 Medien, 1 Schnitt, 2 Farbe, 3 Musik, 4 Export, 6 DJ, 7 Live
     bool showSettings = false;
     bool showSubtitles = false;
     QString showDialog;
@@ -115,7 +119,7 @@ int main(int argc, char** argv) {
         else if (args[i] == QLatin1String("--screenshot-delay") && i + 1 < args.size())
             screenshotDelay = args[++i].toInt();
         else if (args[i] == QLatin1String("--page") && i + 1 < args.size())
-            startPage = qBound(0, args[++i].toInt(), 6), pageGiven = true;
+            startPage = qBound(0, args[++i].toInt(), 7), pageGiven = true;
         else if (args[i] == QLatin1String("--music"))
             controller.newMusicProject();
         else if (args[i] == QLatin1String("--main") && i + 1 < args.size())   // Entwicklung: andere Oberfläche laden
@@ -169,6 +173,7 @@ int main(int argc, char** argv) {
     engine.rootContext()->setContextProperty(QStringLiteral("dj"), &dj);
     engine.rootContext()->setContextProperty(QStringLiteral("djmidi"), &djmidi);
     engine.rootContext()->setContextProperty(QStringLiteral("updater"), &updater);
+    engine.rootContext()->setContextProperty(QStringLiteral("live"), &live);
     engine.rootContext()->setContextProperty(QStringLiteral("crash"), &crash);
     engine.rootContext()->setContextProperty(QStringLiteral("quietStart"), !screenshot.isEmpty());
     engine.rootContext()->setContextProperty(QStringLiteral("startPage"), startPage);

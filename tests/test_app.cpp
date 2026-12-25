@@ -29,6 +29,8 @@
 #include "DjVideoMix.h"
 #include "VideoRecorder.h"
 #include "LiveStreamer.h"
+#include "LiveStudio.h"
+#include "loggx/media/LiveOutput.h"
 #include "DjMidi.h"
 #include "Updater.h"
 #include <QCryptographicHash>
@@ -66,6 +68,16 @@ bool waitFor(Pred pred, int ms) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    if (argc > 1 && std::string(argv[1]) == "--live-probe") {   // Diagnose auf den Bau-Rechnern: TLS zu den Plattformen, Encoder
+        loggx::LiveEncoder enc;
+        std::string e;
+        std::printf("Encoder: %s\n", enc.open({}, &e) ? enc.encoderName().c_str() : e.c_str());
+        for (const char* host : {"a.rtmps.youtube.com", "live-api-s.facebook.com"}) {
+            std::string why;
+            std::printf("TLS %s: %s\n", host, loggx::liveTlsProbe(host, 443, &why) ? "ok" : why.c_str());
+        }
+        return 0;
+    }
     if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM")) qputenv("QT_QPA_PLATFORM", "offscreen");
     QGuiApplication qapp(argc, argv);
     QStandardPaths::setTestModeEnabled(true);   // Autosave nicht im echten Profil
@@ -1732,6 +1744,157 @@ int main(int argc, char** argv) {
         dj.removeTrack(song);
         CHECK(dj.library().isEmpty());
         host.discardRecovery();
+    }
+    // ------------------------------------------- Live-Modus: Szenen, Mischpult, Ausgabe
+    {
+        CHECK(loggx::liveProtocolAvailable("rtmp"));
+        std::printf("RTMPS: %s\n", loggx::liveProtocolAvailable("rtmps") ? "ja" : "nein");
+        // Chat-Zeile, Kanalname, Platzhalter
+        LiveChatLine line;
+        CHECK(LiveChat::parse(QStringLiteral("@badge-info=;color=#FF0000;display-name=Max_M;x=1 :max_m!max_m@max_m.tmi.twitch.tv PRIVMSG #kanal :Hallo :) <b>"), &line));
+        CHECK(line.name == QStringLiteral("Max_M") && line.text == QStringLiteral("Hallo :) <b>") && line.color == QColor(255, 0, 0));
+        CHECK(!LiveChat::parse(QStringLiteral(":tmi.twitch.tv 001 justinfan1 :Welcome"), &line));
+        CHECK(LiveChat::cleanChannel(QStringLiteral("https://www.twitch.tv/Mein_Kanal/")) == QStringLiteral("mein_kanal"));
+        CHECK(!LiveChat::cleanChannel(QStringLiteral("a\r\nQUIT")).contains(QLatin1Char('\n')));
+        LiveContext ctx;
+        ctx.seconds = 3725;
+        ctx.song = QStringLiteral("Lied");
+        CHECK(liveExpandText(QStringLiteral("{live} {song}"), ctx) == QStringLiteral("1:02:05 Lied"));
+        CHECK(!liveExpandText(QStringLiteral("{bis 20:15}"), ctx).contains(QLatin1Char('{')));
+        CHECK(liveExpandText(QStringLiteral("{bis quatsch} {bis"), ctx) == QStringLiteral("{bis quatsch} {bis"));
+        // Greenscreen
+        QImage g(4, 1, QImage::Format_ARGB32);
+        g.setPixelColor(0, 0, QColor(0, 200, 60));
+        g.setPixelColor(1, 0, QColor(20, 150, 50));
+        g.setPixelColor(2, 0, QColor(220, 170, 140));
+        g.setPixelColor(3, 0, QColor(30, 30, 30));
+        liveChromaKey(g, QColor(0, 200, 60), 0.35);
+        CHECK(qAlpha(g.pixel(0, 0)) == 0 && qAlpha(g.pixel(1, 0)) < 128 && qAlpha(g.pixel(2, 0)) == 255 && qAlpha(g.pixel(3, 0)) == 255);
+        // Mischpult: Pegel, Stumm, Abtastrate, Begrenzer, Gate
+        {
+            LiveMixer m;
+            std::vector<float> in(44100 * 2), out(48000 * 2);
+            for (int i = 0; i < 44100; ++i) in[i * 2] = in[i * 2 + 1] = 0.5f * static_cast<float>(std::sin(2 * 3.14159265 * 1000 * i / 44100.0));
+            m.set(LiveMixer::Mic, {-6.0206, false, 0, false, -45});
+            double rms = 0;
+            int zero = 0, cnt = 0;
+            float prev = 0;
+            for (int k = 0; k < 100; ++k) {
+                m.push(LiveMixer::Mic, in.data() + k * 441 * 2, 441, 44100);
+                m.mix(out.data(), 480);
+                if (k < 40) continue;
+                for (int i = 0; i < 480; ++i) {
+                    rms += out[i * 2] * out[i * 2];
+                    zero += prev <= 0 && out[i * 2] > 0;
+                    prev = out[i * 2];
+                    ++cnt;
+                }
+            }
+            std::printf("Mischpult: Effektivwert %.4f, %d Schwingungen in %.2f s\n", std::sqrt(rms / cnt), zero, cnt / 48000.0);
+            CHECK(std::abs(std::sqrt(rms / cnt) - 0.25 / std::sqrt(2.0)) < 0.004 && std::abs(zero - 600) <= 2);
+            std::vector<float> loud(480 * 2, 0.9f);
+            m.set(LiveMixer::Desktop, {12, false, 0, false, -45});
+            for (int k = 0; k < 60; ++k) m.push(LiveMixer::Desktop, loud.data(), 480), m.mix(out.data(), 480);
+            float peak = 0;
+            for (int i = 0; i < 960; ++i) peak = std::max(peak, std::abs(out[i]));
+            CHECK(peak <= 0.951f && peak > 0.5f);
+        }
+        LiveStudio* ls = new LiveStudio(nullptr, nullptr, dir.filePath("live.json"));
+        ls->changeSettings({{"width", 640}, {"height", 360}, {"fps", 30}, {"videoKbps", 1500}, {"transition", 0}, {"globalKeys", false}, {"replaySeconds", 10}});
+        ls->setAudio(LiveMixer::Mic, {{"device", "-"}});
+        ls->setAudio(LiveMixer::Desktop, {{"device", "-"}});
+        ls->setAudio(LiveMixer::Dj, {{"mute", false}});
+        QImage red(320, 180, QImage::Format_RGB32), blue = red;
+        red.fill(QColor(220, 20, 20));
+        blue.fill(QColor(20, 20, 220));
+        ls->testInput("screen:R")->push(red);
+        ls->testInput("camera:B")->push(blue);
+        const QString first = ls->currentScene();
+        const QString s1 = ls->addSource({{"type", "screen"}, {"device", "R"}});
+        const QString cam = ls->addSource({{"type", "camera"}, {"device", "B"}, {"fit", 1}, {"x", 0.75}, {"y", 0.75}, {"w", 0.25}, {"h", 0.25}});
+        CHECK(!s1.isEmpty() && !cam.isEmpty() && ls->sourceAt(0.9, 0.9) == cam && ls->sourceAt(0.1, 0.1) == s1);
+        const QString second = ls->addScene("Kamera");
+        ls->addSource({{"type", "camera"}, {"device", "B"}, {"fit", 1}, {"x", 0.0}, {"y", 0.0}, {"w", 1.0}, {"h", 1.0}});
+        ls->selectScene(0);
+        CHECK(ls->currentScene() == first && ls->programScene() == first);
+        ls->setActive(true);
+        CHECK(waitFor([&] { return ls->image(false).size() == QSize(640, 360) && qRed(ls->image(false).pixel(100, 100)) > 200; }, 5000));
+        CHECK(qBlue(ls->image(false).pixel(600, 330)) > 200);
+        CHECK(!ls->startStreaming());   // kein Ziel
+        ls->setTarget(-1, {{"platform", "twitch"}});
+        CHECK(!ls->startStreaming() && !ls->targets().first().toMap().value("error").toString().isEmpty());   // kein Schlüssel
+        ls->setTarget(0, {{"enabled", false}});
+        const QString flv = dir.filePath("live.flv");
+        ls->setTarget(-1, {{"platform", "custom"}, {"server", QUrl::fromLocalFile(flv).toString()}});
+        CHECK(ls->startStreaming() && ls->startRecording());
+        ls->setReplay(true);
+        QElapsedTimer run;
+        run.start();
+        double phase = 0;
+        std::vector<float> tone(960 * 2);
+        const auto feed = [&](double until) {   // Ton wie vom DJ-Modus, im Takt
+            static double fed = 0;
+            waitFor([&] {
+                while (fed < run.elapsed() / 1000.0) {
+                    for (int i = 0; i < 960; ++i, phase += 2 * 3.14159265 * 440 / 48000) tone[i * 2] = tone[i * 2 + 1] = 0.3f * static_cast<float>(std::sin(phase));
+                    ls->mixer().push(LiveMixer::Dj, tone.data(), 960);
+                    fed += 0.02;
+                }
+                return run.elapsed() / 1000.0 >= until;
+            }, 20000);
+        };
+        feed(2.0);
+        ls->setCurrentScene(second);
+        feed(4.0);
+        CHECK(qBlue(ls->image(false).pixel(100, 100)) > 200);
+        const QString rep = ls->saveReplay();
+        const QVariantMap st = ls->stats();
+        ls->stopRecording();
+        ls->stopStreaming();
+        ls->setReplay(false);
+        CHECK(waitFor([&] { return !ls->busy(); }, 15000));
+        const QString rec = ls->lastFile().toLocalFile();
+        std::printf("Live: %s, %.0f fps, %.1f ms je Bild, Rückstand %d/%d\n", qPrintable(st.value("encoder").toString()), st.value("fps").toDouble(), st.value("renderMs").toDouble(), st.value("lagged").toInt(), st.value("skipped").toInt());
+        for (const QString& f : {flv, rec, rep}) {
+            loggx::MediaAsset a;
+            CHECK(loggx::probeMedia(f.toStdString(), a));
+            std::printf("  %s: %dx%d, %.2f s, Ton %d\n", qPrintable(QFileInfo(f).suffix()), a.width, a.height, a.duration / 1e6, a.hasAudio);
+            CHECK(a.width == 640 && a.height == 360 && a.hasAudio && a.duration > 2'800'000 && a.duration < 6'500'000);
+            loggx::VideoReader r;
+            std::vector<std::uint8_t> px;
+            CHECK(r.open(f.toStdString()));
+            CHECK(r.frameAt(700'000, 640, 360, px) && px[(100 * 640 + 100) * 4] > 180 && px[(330 * 640 + 600) * 4 + 2] > 180);
+            CHECK(r.frameAt(2'700'000, 640, 360, px) && px[(100 * 640 + 100) * 4 + 2] > 180);
+            loggx::AudioReader ar;
+            std::vector<float> au(48000 * 2);
+            CHECK(ar.open(f.toStdString(), 48000));
+            ar.seek(1'500'000);
+            CHECK(ar.read(au.data(), 48000) == 48000);
+            double e = 0;
+            for (float v : au) e += v * v;
+            CHECK(std::abs(std::sqrt(e / 96000) - 0.3 / std::sqrt(2.0)) < 0.03);
+        }
+        QFile::remove(rec);
+        QFile::remove(rep);
+        // Studio-Modus: Vorschau ändert die Sendung erst mit „Auf Sendung“
+        ls->setStudioMode(true);
+        ls->setCurrentScene(first);
+        CHECK(ls->programScene() == second && ls->currentScene() == first);
+        CHECK(waitFor([&] { return !ls->image(true).isNull() && qRed(ls->image(true).pixel(100, 100)) > 200; }, 3000) && qBlue(ls->image(false).pixel(100, 100)) > 200);
+        ls->takeToProgram();
+        CHECK(ls->programScene() == first && ls->currentScene() == second);
+        ls->setupGaming(-1, -1);
+        CHECK(ls->scenes().size() >= 6);
+        const int count = static_cast<int>(ls->scenes().size());
+        ls->setTarget(0, {{"key", "geheim-123"}, {"remember", false}});
+        delete ls;
+        {   // gespeichert, aber ohne den Schlüssel
+            QFile f(dir.filePath("live.json"));
+            CHECK(f.open(QIODevice::ReadOnly));
+            CHECK(!f.readAll().contains("geheim"));
+            LiveStudio again(nullptr, nullptr, dir.filePath("live.json"));
+            CHECK(again.scenes().size() == count && again.targets().size() == 2 && !again.targets().first().toMap().value("hasKey").toBool());
+        }
     }
     return finish("test_app");
 }
