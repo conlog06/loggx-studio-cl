@@ -61,6 +61,12 @@ Item {
             enabled: clipMenu.c.isMedia === true && clipMenu.c.hasAudio === true
             onTriggered: app.enhanceVoiceSelected(1)
         }
+        MenuItem {
+            text: clipMenu.c.stabilized ? qsTr("Stabilisierung entfernen") : qsTr("Video stabilisieren")
+            visible: clipMenu.c.hasVideo === true
+            height: visible ? implicitHeight : 0
+            onTriggered: app.stabilizeSelected(clipMenu.c.stabilized ? -1 : 1)
+        }
         Menu {
             title: qsTr("Stimme (Vocal Remover)")
             enabled: clipMenu.c.isMedia === true && clipMenu.c.hasAudio === true

@@ -304,6 +304,44 @@ Rectangle {
                     value: root.hasClip ? root.clip.speed : 1
                     resetValue: 1; suffix: "×"
                 }
+                RowLayout {
+                    visible: root.clip.hasVideo === true
+                    Layout.fillWidth: true
+                    spacing: 6
+                    ComboBox {
+                        id: rampShape
+                        Layout.fillWidth: true
+                        model: [qsTr("Schnell – langsam – schnell"), qsTr("Rein in die Zeitlupe"), qsTr("Raus aus der Zeitlupe"), qsTr("Bullet Time")]
+                    }
+                    ComboBox { id: rampSlow; implicitWidth: 78; model: ["50 %", "25 %", "20 %", "10 %"]; currentIndex: 1 }
+                }
+                RowLayout {
+                    visible: root.clip.hasVideo === true
+                    spacing: 6
+                    Button { text: qsTr("Tempo-Rampe"); onClicked: app.setSpeedRamp(rampShape.currentIndex + 1, [0.5, 0.25, 0.2, 0.1][rampSlow.currentIndex]) }
+                    Button { text: qsTr("Entfernen"); flat: true; visible: root.clip.ramp === true; onClicked: app.setSpeedRamp(0, 1) }
+                }
+                CheckBox {
+                    visible: root.clip.hasVideo === true
+                    text: qsTr("Flüssige Zeitlupe (Zwischenbilder)")
+                    checked: root.clip.smoothSlow === true
+                    onToggled: app.setSmoothSlow(checked)
+                    ToolTip.visible: hovered
+                    ToolTip.text: qsTr("Berechnet fehlende Bilder aus der Bewegung. Rechnet länger, vor allem beim Export.")
+                }
+            }
+
+            Section {
+                Layout.fillWidth: true
+                title: qsTr("Stabilisieren")
+                visible: root.hasClip && root.clip.hasVideo === true
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+                    ComboBox { id: stabBox; Layout.fillWidth: true; model: [qsTr("Leicht"), qsTr("Normal"), qsTr("Stark (mehr Zoom)")]; currentIndex: 1 }
+                    Button { text: root.clip.stabilized ? qsTr("Neu") : qsTr("Stabilisieren"); enabled: !app.working; onClicked: app.stabilizeSelected(stabBox.currentIndex) }
+                    Button { text: qsTr("Aus"); flat: true; visible: root.clip.stabilized === true; onClicked: app.stabilizeSelected(-1) }
+                }
             }
 
             // ------------------------------------------ Tonart & Tempo

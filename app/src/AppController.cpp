@@ -841,6 +841,11 @@ QVariantMap AppController::clip() const {
     m[QStringLiteral("duration")] = c->duration / 1e6;
     m[QStringLiteral("pitch")] = c->pitch;
     m[QStringLiteral("speed")] = c->speed;
+    m[QStringLiteral("hasVideo")] = asset && asset->hasVideo && !asset->isStill && track->kind == TrackKind::Video;
+    m[QStringLiteral("ramp")] = c->hasRamp();
+    m[QStringLiteral("stabilized")] = !c->stab.frames.empty();
+    m[QStringLiteral("stabStrength")] = c->stab.strength;
+    m[QStringLiteral("smoothSlow")] = c->smoothSlow;
     m[QStringLiteral("fadeIn")] = c->fadeIn / 1e6;
     m[QStringLiteral("fadeOut")] = c->fadeOut / 1e6;
 

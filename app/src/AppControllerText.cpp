@@ -43,8 +43,7 @@ bool AppController::transcribeForText(int quality, const QString& language) {
                 if (c.kind != ClipKind::Media || c.audioOff || !c.bgOf.empty()) continue;
                 const MediaAsset* a = m_project.findAsset(c.assetId);
                 if (!a || !a->hasAudio) continue;
-                const double speed = c.speed > 0 ? c.speed : 1.0;
-                srcs.push_back({c.assetId, a->path, c.in, c.in + static_cast<TimeUs>(static_cast<double>(c.duration) * speed)});
+                srcs.push_back({c.assetId, a->path, c.in, c.sourceEnd()});
             }
         }
     if (srcs.empty()) {

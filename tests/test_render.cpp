@@ -320,6 +320,133 @@ void testProxy(const fs::path& dir) {
     if (!p1.empty() && !p2.empty()) CHECK(std::abs(p1[1] - p2[1]) < 20 && std::abs(p1[0] - p2[0]) < 20);
 }
 
+// Strukturiertes Bild, um (dx, dy) Pixel verschoben und um r gedreht
+void texture(std::vector<std::uint8_t>& px, int w, int h, double dx, double dy, double r) {
+    px.resize(static_cast<std::size_t>(w) * h * 4);
+    const double c = std::cos(-r), s = std::sin(-r);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const double ax = x - w / 2.0 - dx, ay = y - h / 2.0 - dy;
+            const double u = c * ax - s * ay, v = s * ax + c * ay;
+            const double n = std::sin(u * 0.11) * std::cos(v * 0.13) + 0.6 * std::sin(u * 0.043 + v * 0.071) + 0.5 * std::cos(u * 0.19 - v * 0.09);
+            std::uint8_t* p = &px[(static_cast<std::size_t>(y) * w + x) * 4];
+            p[0] = static_cast<std::uint8_t>(std::clamp(128 + 55 * n, 0.0, 255.0));
+            p[1] = static_cast<std::uint8_t>(std::clamp(120 + 50 * n, 0.0, 255.0));
+            p[2] = static_cast<std::uint8_t>(std::clamp(140 - 45 * n, 0.0, 255.0));
+            p[3] = 255;
+        }
+}
+
+// Stabilisieren, Tempo-Rampe, Zwischenbilder
+void testMotion(const fs::path& dir) {
+    const int W = 640, H = 360, F = 30;
+    auto write = [&](const std::string& path, int frames, auto fill) {
+        ExportSettings s;
+        s.path = path;
+        s.width = W;
+        s.height = H;
+        s.fpsNum = F;
+        s.quality = 3;
+        Exporter e;
+        if (!e.open(s)) return false;
+        std::vector<std::uint8_t> px;
+        std::vector<float> au(static_cast<std::size_t>(s.sampleRate / F) * 2);
+        std::int64_t n = 0;
+        for (int i = 0; i < frames; ++i) {
+            if (!fill(i, px) || !e.writeVideoFrame(px.data())) return false;
+            for (std::size_t k = 0; k < au.size() / 2; ++k, ++n) au[k * 2] = au[k * 2 + 1] = 0.3f * static_cast<float>(std::sin(n * 0.0576));
+            if (!e.writeAudio(au.data(), au.size() / 2)) return false;
+        }
+        return e.finish();
+    };
+    // Schwenk nach rechts mit Zittern
+    const std::string src = (dir / "wackel.mp4").string(), out = (dir / "ruhig.mp4").string();
+    CHECK(write(src, 90, [&](int i, std::vector<std::uint8_t>& px) {
+        texture(px, W, H, -1.0 * i + 6 * std::sin(i * 1.9) + 4 * std::sin(i * 0.9), 5 * std::cos(i * 2.3), 0.01 * std::sin(i * 1.4));
+        return true;
+    }));
+    auto p = std::make_shared<Project>(Project::createDefault());
+    p->width = W;
+    p->height = H;
+    MediaAsset a;
+    CHECK(probeMedia(src, a));
+    const std::string asset = p->addAsset(a), id = p->addClip(p->tracks[1].id, asset, 0);
+    CHECK(!id.empty());
+    const StabilizeResult r = stabilizeClip(*p, id, 1);
+    std::printf("Stabilisieren: %zu Bilder, Zoom %.3f, Zittern %.5f → %.5f (Rechnung) %s\n", r.stab.frames.size(), r.stab.zoom, r.shakeBefore, r.shakeAfter, r.error.c_str());
+    CHECK(r.ok && r.stab.frames.size() >= 88 && r.stab.zoom <= 1.19);
+    p->findClip(id)->stab = r.stab;
+    // Fertiges Bild messen
+    Compositor comp;
+    comp.setProject(p);
+    CHECK(write(out, 90, [&](int i, std::vector<std::uint8_t>& px) {
+        comp.render(static_cast<TimeUs>((i + 0.5) * 1e6 / F), W, H, px);
+        return true;
+    }));
+    Project q = Project::createDefault();
+    MediaAsset b;
+    CHECK(probeMedia(out, b));
+    const std::string id2 = q.addClip(q.tracks[1].id, q.addAsset(b), 0);
+    const StabilizeResult m = stabilizeClip(q, id2, 1);
+    std::printf("… im fertigen Bild gemessen: %.5f → %.5f\n", r.shakeBefore, m.shakeBefore);
+    CHECK(m.shakeBefore < r.shakeBefore * 0.15);
+    // keine schwarzen Ränder
+    std::vector<std::uint8_t> px;
+    int dark = 0;
+    for (int i = 0; i < 90; i += 7) {
+        comp.render(static_cast<TimeUs>((i + 0.5) * 1e6 / F), W, H, px);
+        for (int k : {0, W - 1, (H - 1) * W, H * W - 1}) dark += px[static_cast<std::size_t>(k) * 4 + 2] < 30 ? 1 : 0;
+    }
+    CHECK(dark == 0);
+    // Projektdatei
+    Project loaded;
+    std::string error;
+    CHECK(Project::fromJson(p->toJson(), {}, loaded, &error));
+    CHECK(loaded.findClip(id) && loaded.findClip(id)->stab.frames.size() == r.stab.frames.size());
+
+    // Zwischenbild: 9 Pixel Bewegung, Mitte muss der echten Mitte ähneln (Überblenden nicht)
+    std::vector<std::uint8_t> f0, f1, mid, got;
+    texture(f0, W, H, 0, 0, 0);
+    texture(f1, W, H, 9, 4, 0);
+    texture(mid, W, H, 4.5, 2, 0);
+    FrameInterpolator fi;
+    fi.setPair(f0, f1, W, H);
+    fi.render(0.5, got);
+    double eFlow = 0, eBlend = 0;
+    for (int y = 20; y < H - 20; ++y)
+        for (int x = 20; x < W - 20; ++x) {
+            const std::size_t k = (static_cast<std::size_t>(y) * W + x) * 4;
+            eFlow += std::abs(got[k] - mid[k]);
+            eBlend += std::abs((f0[k] + f1[k]) / 2 - mid[k]);
+        }
+    const double cnt = (W - 40.0) * (H - 40.0);
+    std::printf("Zwischenbild: Fehler %.2f, Überblendung %.2f\n", eFlow / cnt, eBlend / cnt);
+    CHECK(eFlow < eBlend * 0.25);
+
+    // Tempo-Rampe: Quellbereich bleibt, Umkehrung passt, Ton läuft durch
+    const TimeUs before = p->findClip(id)->sourceEnd();
+    CHECK(p->setSpeedRamp(id, 1, 0.25));
+    Clip* c = p->findClip(id);
+    std::printf("Rampe: %.2f s, Quelle bis %.3f s (vorher %.3f), Tempo Mitte %.2f\n", c->duration / 1e6, c->sourceEnd() / 1e6, before / 1e6, c->speedAt(c->duration / 2));
+    CHECK(std::abs(c->sourceEnd() - before) < 2000 && std::abs(c->speedAt(c->duration / 2) - 0.25) < 1e-6);
+    for (TimeUs t : {TimeUs{100'000}, c->duration / 3, c->duration * 9 / 10}) CHECK(std::abs(c->timelineTime(c->sourceTime(t)) - t) < 50);
+    c->smoothSlow = true;
+    comp.setProject(p);
+    comp.render(c->duration / 2, W, H, px);
+    CHECK(px[2] > 30);
+    const std::string right = p->splitClip(id, c->duration / 2);
+    CHECK(!right.empty() && std::abs(p->findClip(right)->sourceEnd() - before) < 3000);
+    AudioMixer mix;
+    mix.setProject(std::make_shared<Project>(*p));
+    std::vector<float> au(4800 * 2);
+    double rms = 0;
+    for (int i = 0; i < 20; ++i) {
+        mix.render(i * 4800, au.data(), 4800);
+        if (i > 2) for (float v : au) rms += v * v;
+    }
+    if (AudioMixer::hasStretcher()) CHECK(std::sqrt(rms / (17 * 9600)) > 0.1);
+}
+
 // HLS: zwei TS-Segmente + Liste → MP4 ohne Neukodieren
 void testHls(const fs::path& dir) {
     const fs::path hls = dir / "hls";
@@ -814,6 +941,7 @@ int main() {
     testHdr(dir);
     testHls(dir);
     testProxy(dir);
+    testMotion(dir);
     testHdrSources(dir);
     testAv1(dir);
     testRaw(dir);

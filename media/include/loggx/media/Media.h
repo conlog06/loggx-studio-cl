@@ -62,6 +62,9 @@ public:
     std::string hdrTransfer() const;
     // Schreibt w*h*4 Bytes RGBA (nicht vormultipliziert) nach `rgba`.
     bool frameAt(TimeUs t, int w, int h, std::vector<std::uint8_t>& rgba);
+    // Beginn und Ende (Quellzeit) des zuletzt gelieferten Bildes
+    TimeUs frameTime() const;
+    TimeUs frameEnd() const;
 
 private:
     struct Impl;

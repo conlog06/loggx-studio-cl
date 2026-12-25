@@ -193,3 +193,81 @@ void AppController::clearQueue() {
     m_queue.erase(std::remove_if(m_queue.begin(), m_queue.end(), [](const QueuedExport& q) { return q.state != 1; }), m_queue.end());
     emit queueChanged();
 }
+
+// ------------------------------------------------------------ Bewegung
+
+bool AppController::stabilizeSelected(int strength) {
+    if (m_task) return false;
+    const Clip* c = m_selected.isEmpty() ? nullptr : m_project.findClip(str(m_selected));
+    const MediaAsset* a = c && c->kind == ClipKind::Media ? m_project.findAsset(c->assetId) : nullptr;
+    if (!a || !a->hasVideo || a->isStill) {
+        setStatus(tr("Zuerst einen Videoclip auswählen"));
+        return false;
+    }
+    const std::string id = c->id;
+    if (strength < 0) {
+        apply([&](Project& p) {
+            Clip* k = p.findClip(id);
+            const bool had = !k->stab.frames.empty();
+            k->stab = {};
+            return had;
+        });
+        setStatus(tr("Stabilisierung entfernt"));
+        return true;
+    }
+    if (c->sourceEnd() - c->in > 15 * 60 * kSecond) {
+        setStatus(tr("Bitte zuerst kürzen: Stabilisieren geht bis 15 Minuten je Clip"));
+        return false;
+    }
+    auto snapshot = std::make_shared<const Project>(m_project);
+    auto result = std::make_shared<StabilizeResult>();
+    runTask(tr("Bewegung wird analysiert …"),
+            [=](const std::function<void(double)>& progress, const std::atomic<bool>& cancel) {
+                *result = stabilizeClip(*snapshot, id, strength, [&](double p) {
+                    progress(p);
+                    return !cancel.load();
+                });
+            },
+            [=, this] {
+                if (!result->ok) {
+                    setStatus(result->cancelled ? tr("Abgebrochen") : tr("Stabilisieren nicht möglich: %1").arg(qstr(result->error)));
+                    return;
+                }
+                apply([&](Project& p) {
+                    Clip* k = p.findClip(id);
+                    if (!k) return false;
+                    k->stab = result->stab;
+                    return true;
+                });
+                const double less = result->shakeBefore > 0 ? 100.0 * (1.0 - result->shakeAfter / result->shakeBefore) : 0.0;
+                setStatus(tr("Stabilisiert: %1 % weniger Zittern, Bild um %2 % vergrößert").arg(std::max(0.0, less), 0, 'f', 0).arg((result->stab.zoom - 1) * 100, 0, 'f', 0));
+            });
+    return true;
+}
+
+bool AppController::setSpeedRamp(int shape, double slow) {
+    if (m_selected.isEmpty()) return false;
+    const std::string id = str(m_selected);
+    const Clip* c = m_project.findClip(id);
+    const TimeUs want = c ? c->sourceEnd() : 0;
+    if (!apply([&](Project& p) { return p.setSpeedRamp(id, shape, slow); })) {
+        setStatus(tr("Tempo-Rampe geht nur mit Video- oder Tonclips"));
+        return false;
+    }
+    c = m_project.findClip(id);
+    if (shape > 0 && c && want - c->sourceEnd() > 50'000)
+        setStatus(tr("Rampe gesetzt – am Ende gekürzt, weil direkt danach ein Clip liegt"));
+    else
+        setStatus(shape == 0 ? tr("Tempo-Rampe entfernt") : tr("Tempo-Rampe gesetzt"));
+    return true;
+}
+
+void AppController::setSmoothSlow(bool on) {
+    if (m_selected.isEmpty()) return;
+    apply([&](Project& p) {
+        Clip* c = p.findClip(str(m_selected));
+        if (!c || c->kind != ClipKind::Media || c->smoothSlow == on) return false;
+        c->smoothSlow = on;
+        return true;
+    });
+}

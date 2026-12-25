@@ -17,7 +17,7 @@ namespace loggx {
 namespace {
 
 bool needsStretch(const Clip& c) {
-    return std::abs(c.speed - 1.0) > 1e-6 || std::abs(c.pitch) > 1e-6;
+    return c.hasRamp() || std::abs(c.speed - 1.0) > 1e-6 || std::abs(c.pitch) > 1e-6;
 }
 
 }  // namespace
@@ -33,6 +33,12 @@ struct AudioMixer::Source {
     std::int64_t nextRel = -1;   // nächste erwartete clip-relative Position
     TimeUs in = -1;
     double speed = 1.0;
+    std::vector<Keyframe> ramp;   // Tempo-Rampe, für die zuletzt positioniert wurde
+    static bool sameRamp(const Clip& c, const std::vector<Keyframe>& r) {
+        if (!c.hasRamp()) return r.empty();
+        const auto& k = c.keys.at("speed");
+        return std::equal(k.begin(), k.end(), r.begin(), r.end(), [](const Keyframe& a, const Keyframe& b) { return a.t == b.t && a.value == b.value; });
+    }
     double pitch = 0.0;
 
 #ifdef LOGGX_WITH_RUBBERBAND
@@ -42,12 +48,15 @@ struct AudioMixer::Source {
 #endif
 
     void reposition(const Clip& clip, std::int64_t rel) {
-        const TimeUs sourceUs =
-            clip.in + static_cast<TimeUs>(static_cast<double>(rel) * kSecond / rate * clip.speed);
+        const TimeUs relUs = static_cast<TimeUs>(static_cast<double>(rel) * kSecond / rate);
+        const TimeUs sourceUs = clip.sourceTime(clip.start + relUs);
+        const double now = std::max(0.05, clip.speedAt(clip.start + relUs));
         reader.seek(sourceUs);
         nextRel = rel;
         in = clip.in;
         speed = clip.speed;
+        if (clip.hasRamp()) ramp = clip.keys.at("speed");
+        else ramp.clear();
         pitch = clip.pitch;
 #ifdef LOGGX_WITH_RUBBERBAND
         if (!needsStretch(clip)) {
@@ -61,10 +70,10 @@ struct AudioMixer::Source {
                 static_cast<std::size_t>(rate), 2,
                 RB::OptionProcessRealTime | RB::OptionPitchHighConsistency |
                     RB::OptionChannelsTogether,
-                1.0 / clip.speed, pitchScale);
+                1.0 / now, pitchScale);
         } else {
             stretcher->reset();
-            stretcher->setTimeRatio(1.0 / clip.speed);
+            stretcher->setTimeRatio(1.0 / now);
             stretcher->setPitchScale(pitchScale);
         }
         // Anlaufverzögerung des Stretchers ausgleichen, damit der Ton
@@ -81,7 +90,7 @@ struct AudioMixer::Source {
     }
 
     void fetch(const Clip& clip, std::int64_t rel, float* out, std::size_t frames) {
-        if (rel != nextRel || clip.in != in || clip.speed != speed) reposition(clip, rel);
+        if (rel != nextRel || clip.in != in || clip.speed != speed || !sameRamp(clip, ramp)) reposition(clip, rel);
         nextRel = rel + static_cast<std::int64_t>(frames);
 
 #ifdef LOGGX_WITH_RUBBERBAND
@@ -94,6 +103,8 @@ struct AudioMixer::Source {
                 pitch = clip.pitch;
                 stretcher->setPitchScale(std::pow(2.0, clip.pitch / 12.0));
             }
+            if (clip.hasRamp())   // Tempo folgt der Rampe Block für Block
+                stretcher->setTimeRatio(1.0 / std::max(0.05, clip.speedAt(clip.start + static_cast<TimeUs>((static_cast<double>(rel) + 0.5 * static_cast<double>(frames)) * kSecond / rate))));
             int silentFeeds = 0;
             while (stretcher->available() < static_cast<int>(frames + toDrop)) {
                 std::size_t need =
@@ -313,13 +324,12 @@ struct TransitionRamps {
 TimeUs handleBefore(const Project& p, const Clip& c) {
     const MediaAsset* a = c.kind == ClipKind::Media ? p.findAsset(c.assetId) : nullptr;
     if (!a || a->duration <= 0) return INT64_MAX / 4;
-    return static_cast<TimeUs>(static_cast<double>(c.in) / c.speed);
+    return static_cast<TimeUs>(static_cast<double>(c.in) / c.speedAt(c.start));
 }
 TimeUs handleAfter(const Project& p, const Clip& c) {
     const MediaAsset* a = c.kind == ClipKind::Media ? p.findAsset(c.assetId) : nullptr;
     if (!a || a->duration <= 0) return INT64_MAX / 4;
-    const double used = static_cast<double>(c.in) + static_cast<double>(c.duration) * c.speed;
-    return std::max<TimeUs>(0, static_cast<TimeUs>((static_cast<double>(a->duration) - used) / c.speed));
+    return std::max<TimeUs>(0, static_cast<TimeUs>(static_cast<double>(a->duration - c.sourceEnd()) / c.speedAt(c.end())));
 }
 
 // Zeitfenster einer Ton-Überblendung zwischen prev und cur: möglichst mittig

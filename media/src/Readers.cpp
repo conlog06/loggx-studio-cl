@@ -436,6 +436,9 @@ bool VideoReader::hardwareAccelerated() const { return d->hwFormat != AV_PIX_FMT
 void VideoReader::setColorTarget(ColorTarget target) { d->target = target; }
 std::string VideoReader::hdrTransfer() const { return d->transfer; }
 
+TimeUs VideoReader::frameTime() const { return d->framePts; }
+TimeUs VideoReader::frameEnd() const { return d->frameEnd; }
+
 bool VideoReader::frameAt(TimeUs t, int w, int h, std::vector<std::uint8_t>& rgba) {
     if (!d->fmt || w <= 0 || h <= 0) return false;
     if (!d->advanceTo(t)) return false;

@@ -153,6 +153,7 @@ double Clip::baseValue(const std::string& param) const {
     if (param == "blur") return fx.blur;
     if (param == "maskX") return mask.cx;
     if (param == "maskY") return mask.cy;
+    if (param == "speed") return speed;
     return 0.0;
 }
 
@@ -173,6 +174,54 @@ double Clip::valueAt(const std::string& param, TimeUs t) const {
         }
     }
     return list.back().value;
+}
+
+namespace {
+// Fläche unter der Tempo-Kurve von 0 bis rel (außerhalb der Punkte konstant)
+double speedArea(const std::vector<Keyframe>& k, double rel) {
+    const double first = static_cast<double>(k.front().t), last = static_cast<double>(k.back().t);
+    const auto from = [&](double x) {   // ab dem ersten Punkt
+        if (x <= first) return (x - first) * k.front().value;
+        double sum = 0;
+        for (std::size_t i = 1; i < k.size(); ++i) {
+            const double a = static_cast<double>(k[i - 1].t), b = static_cast<double>(k[i].t);
+            if (b <= a) continue;
+            const double e = std::min(x, b), ve = k[i - 1].value + (k[i].value - k[i - 1].value) * (e - a) / (b - a);
+            sum += 0.5 * (k[i - 1].value + ve) * (e - a);
+            if (x <= b) return sum;
+        }
+        return sum + (x - last) * k.back().value;
+    };
+    return from(rel) - from(0.0);
+}
+}  // namespace
+
+bool Clip::hasRamp() const {
+    const auto it = keys.find("speed");
+    return it != keys.end() && !it->second.empty();
+}
+
+TimeUs Clip::sourceTime(TimeUs t) const {
+    if (!hasRamp()) return in + static_cast<TimeUs>(static_cast<double>(t - start) * speed);
+    return in + static_cast<TimeUs>(std::llround(speedArea(keys.at("speed"), static_cast<double>(t - start))));
+}
+
+TimeUs Clip::timelineTime(TimeUs src) const {
+    if (!hasRamp()) return start + static_cast<TimeUs>(static_cast<double>(src - in) / (speed > 0 ? speed : 1.0));
+    const auto& k = keys.at("speed");
+    const double want = static_cast<double>(src - in);
+    double lo = -std::abs(want) * 20 - 1, hi = std::abs(want) * 20 + 1;   // Tempo ≥ 0,05
+    for (int i = 0; i < 64; ++i) {
+        const double m = 0.5 * (lo + hi);
+        (speedArea(k, m) < want ? lo : hi) = m;
+    }
+    return start + static_cast<TimeUs>(std::llround(hi));
+}
+
+StabFrame Stabilization::at(TimeUs src) const {
+    if (frames.empty()) return {};
+    auto it = std::upper_bound(frames.begin(), frames.end(), src + 500, [](TimeUs v, const StabFrame& f) { return v < f.src; });
+    return it == frames.begin() ? frames.front() : *(it - 1);
 }
 
 double Clip::fadeAt(TimeUs t) const {
@@ -570,7 +619,7 @@ bool Project::trimClipStart(const std::string& clipId, TimeUs newStart) {
 
     const TimeUs delta = newStart - clip->start;
     const TimeUs newDuration = clip->duration - delta;
-    TimeUs newIn = clip->in + static_cast<TimeUs>(static_cast<double>(delta) * clip->speed);
+    TimeUs newIn = clip->sourceTime(newStart);
     if (clip->kind == ClipKind::Title || (asset && asset->isStill)) newIn = 0;
     if (newStart < 0 || newDuration < kMinClipDuration || newIn < 0) return false;
     if (!rangeFree(*track, newStart, newDuration, clipId)) return false;
@@ -590,7 +639,11 @@ bool Project::trimClipEnd(const std::string& clipId, TimeUs newEnd) {
 
     const TimeUs newDuration = newEnd - clip->start;
     if (newDuration < kMinClipDuration) return false;
-    if (newDuration > maxDurationFor(*this, *clip, clip->in, clip->speed)) return false;
+    if (!clip->hasRamp() && newDuration > maxDurationFor(*this, *clip, clip->in, clip->speed)) return false;
+    if (clip->hasRamp()) {
+        const MediaAsset* a = findAsset(clip->assetId);
+        if (a && !a->isStill && a->duration > 0 && clip->sourceTime(newEnd) > a->duration + 1000) return false;
+    }
     if (!rangeFree(*track, clip->start, newDuration, clipId)) return false;
     clip->duration = newDuration;
     return true;
@@ -602,7 +655,8 @@ bool Project::setClipSpeed(const std::string& clipId, double speed) {
     if (!clip || clip->kind != ClipKind::Media || !(speed >= 0.1 && speed <= 10.0)) return false;
 
     // Der gezeigte Quellbereich bleibt gleich, die Timeline-Länge ändert sich.
-    const double sourceLength = static_cast<double>(clip->duration) * clip->speed;
+    const double sourceLength = static_cast<double>(clip->sourceEnd() - clip->in);
+    clip->keys.erase("speed");   // festes Tempo ersetzt die Rampe
     TimeUs newDuration = static_cast<TimeUs>(std::llround(sourceLength / speed));
     newDuration = std::max(newDuration, kMinClipDuration);
     // Reicht der Platz bis zum nächsten Clip nicht, wird hinten gekürzt.
@@ -613,6 +667,39 @@ bool Project::setClipSpeed(const std::string& clipId, double speed) {
     if (newDuration < kMinClipDuration) return false;
     clip->speed = speed;
     clip->duration = newDuration;
+    return true;
+}
+
+bool Project::setSpeedRamp(const std::string& clipId, int shape, double slow) {
+    Track* track = nullptr;
+    Clip* clip = findClip(clipId, &track);
+    if (!clip || clip->kind != ClipKind::Media || shape < 0 || shape > 4) return false;
+    if (shape == 0) return clip->hasRamp() && setClipSpeed(clipId, 1.0);
+    const MediaAsset* asset = findAsset(clip->assetId);
+    if (!asset || asset->isStill) return false;
+    slow = std::clamp(slow, 0.1, 1.0);
+    // Form über die Länge 0..1 (Faktor)
+    std::vector<std::pair<double, double>> f;
+    switch (shape) {
+        case 1: f = {{0.0, 1.6}, {0.25, 1.6}, {0.38, slow}, {0.62, slow}, {0.75, 1.6}, {1.0, 1.6}}; break;
+        case 2: f = {{0.0, 1.0}, {0.35, 1.0}, {0.5, slow}, {1.0, slow}}; break;
+        case 3: f = {{0.0, slow}, {0.5, slow}, {0.65, 1.0}, {1.0, 1.0}}; break;
+        default: f = {{0.0, 1.0}, {0.35, 1.0}, {0.42, std::max(0.1, slow * 0.4)}, {0.58, std::max(0.1, slow * 0.4)}, {0.65, 1.0}, {1.0, 1.0}}; break;
+    }
+    const double source = static_cast<double>(clip->sourceEnd() - clip->in);
+    double mean = 0;
+    for (std::size_t i = 1; i < f.size(); ++i) mean += 0.5 * (f[i].second + f[i - 1].second) * (f[i].first - f[i - 1].first);
+    const double length = source / mean;
+    if (length < static_cast<double>(kMinClipDuration)) return false;
+    std::vector<Keyframe> k;
+    for (const auto& [u, v] : f) k.push_back({static_cast<TimeUs>(std::llround(u * length)), v});
+    TimeUs duration = static_cast<TimeUs>(length);
+    for (const auto& other : track->clips)
+        if (other.id != clipId && other.start >= clip->start) duration = std::min(duration, other.start - clip->start);
+    if (duration < kMinClipDuration) return false;
+    clip->speed = 1.0;
+    clip->keys["speed"] = std::move(k);
+    clip->duration = duration;
     return true;
 }
 
@@ -704,6 +791,14 @@ json clipToJson(const Clip& c) {
     if (!c.multicam.empty()) jc["multicam"] = {{"group", c.multicam}, {"angle", c.angle}};
     if (c.audioOff) jc["audioOff"] = true;
     if (!c.bgOf.empty()) jc["bgOf"] = c.bgOf;
+    if (c.smoothSlow) jc["smoothSlow"] = true;
+    if (!c.stab.frames.empty()) {
+        // kompakt: [Zeit, x, y, r, …] mit ganzen Millionsteln
+        json f = json::array();
+        for (const StabFrame& s : c.stab.frames)
+            for (long long v : {static_cast<long long>(s.src), std::llround(s.x * 1e6), std::llround(s.y * 1e6), std::llround(s.r * 1e6)}) f.push_back(v);
+        jc["stab"] = {{"zoom", c.stab.zoom}, {"strength", c.stab.strength}, {"frames", std::move(f)}};
+    }
     if (c.gain != 1.0) jc["gain"] = c.gain;
     if (c.pitch != 0.0) jc["pitch"] = c.pitch;
     if (c.opacity != 1.0) jc["opacity"] = c.opacity;
@@ -776,6 +871,19 @@ Clip clipFromJson(const json& jc) {
     }
     c.audioOff = jc.value("audioOff", false);
     c.bgOf = jc.value("bgOf", std::string());
+    c.smoothSlow = jc.value("smoothSlow", false);
+    if (jc.contains("stab") && jc["stab"].is_object()) {
+        const auto& js = jc["stab"];
+        c.stab.zoom = std::clamp(js.value("zoom", 1.0), 1.0, 3.0);
+        c.stab.strength = std::clamp(js.value("strength", 1), 0, 2);
+        if (js.contains("frames") && js["frames"].is_array())
+            for (std::size_t i = 0; i + 3 < js["frames"].size(); i += 4) {
+                const auto& f = js["frames"];
+                c.stab.frames.push_back({f[i].get<TimeUs>(), static_cast<float>(f[i + 1].get<double>() / 1e6),
+                                         static_cast<float>(f[i + 2].get<double>() / 1e6), static_cast<float>(f[i + 3].get<double>() / 1e6)});
+            }
+        std::sort(c.stab.frames.begin(), c.stab.frames.end(), [](const StabFrame& a, const StabFrame& b) { return a.src < b.src; });
+    }
     c.gain = jc.value("gain", 1.0);
     c.pitch = jc.value("pitch", 0.0);
     c.opacity = jc.value("opacity", 1.0);

@@ -304,9 +304,8 @@ std::vector<Caption> parseSrt(const std::string& text) {
 }
 
 std::vector<TranscriptSegment> segmentsOnTimeline(const Clip& c, const std::vector<TranscriptSegment>& segments) {
-    const double speed = c.speed > 0 ? c.speed : 1.0;
     auto map = [&](TimeUs t) {
-        const TimeUs tl = c.start + static_cast<TimeUs>(static_cast<double>(t - c.in) / speed);
+        const TimeUs tl = c.timelineTime(t);
         return std::clamp(tl, c.start, c.start + c.duration);
     };
     std::vector<TranscriptSegment> out;
@@ -526,10 +525,9 @@ std::vector<PlacedWord> placeTextWords(const Project& project, const std::vector
         for (const Track& t : project.tracks) {
             for (const Clip& c : t.clips) {
                 if (c.kind != ClipKind::Media || c.assetId != w.assetId || !c.bgOf.empty()) continue;
-                const double speed = c.speed > 0 ? c.speed : 1.0;
-                const TimeUs srcEnd = c.in + static_cast<TimeUs>(static_cast<double>(c.duration) * speed);
+                const TimeUs srcEnd = c.sourceEnd();
                 if (mid < c.in || mid >= srcEnd) continue;
-                auto toTl = [&](TimeUs s) { return c.start + static_cast<TimeUs>(static_cast<double>(std::clamp(s, c.in, srcEnd) - c.in) / speed); };
+                auto toTl = [&](TimeUs s) { return c.timelineTime(std::clamp(s, c.in, srcEnd)); };
                 out.push_back({static_cast<int>(i), toTl(w.src0), toTl(w.src1)});
                 done = true;
                 break;

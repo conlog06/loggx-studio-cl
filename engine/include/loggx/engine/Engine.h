@@ -128,6 +128,29 @@ void setCutoutModel(const std::string& path);
 std::string cutoutModel();
 bool cutoutMask(const std::uint8_t* rgba, int w, int h, std::vector<std::uint8_t>& alpha, std::string* error = nullptr);
 
+// Stabilisieren: Kamerabahn schätzen und glätten. strength 0 leicht … 2 stark
+// (mehr Glättung, mehr Zoom). Ergebnis gehört in Clip::stab.
+struct StabilizeResult {
+    bool ok = false, cancelled = false;
+    std::string error;
+    Stabilization stab;
+    double shakeBefore = 0, shakeAfter = 0;   // Zittern (Bildbreiten je Bild²)
+};
+StabilizeResult stabilizeClip(const Project& project, const std::string& clipId, int strength, const std::function<bool(double)>& progress = {});
+
+// Zwischenbilder zwischen zwei Bildern (Bewegung wird verfolgt, nicht überblendet)
+class FrameInterpolator {
+public:
+    FrameInterpolator();
+    ~FrameInterpolator();
+    void setPair(std::vector<std::uint8_t> a, std::vector<std::uint8_t> b, int w, int h);
+    void render(double tau, std::vector<std::uint8_t>& out) const;   // tau 0 = a … 1 = b
+    const std::vector<std::uint8_t>& second() const;
+private:
+    struct Impl;
+    std::unique_ptr<Impl> d;
+};
+
 // Masken-Tracking: verfolgt den Inhalt unter der Maske ab „from“ bis zum
 // Clip-Ende. Ergebnis: Keyframes (relativ zum Clip-Anfang) für maskX/maskY.
 // progress(0..1) gibt false zurück, um abzubrechen.

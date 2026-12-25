@@ -126,6 +126,7 @@ add_library(loggx_engine STATIC
   engine/src/StemsDsp.cpp
   engine/src/VoiceEnhance.cpp
   engine/src/Highlights.cpp
+  engine/src/MotionFlow.cpp
   engine/src/Mastering.cpp
   engine/src/MaskTracking.cpp
   engine/src/Reframe.cpp

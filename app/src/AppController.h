@@ -305,6 +305,10 @@ public:
     double workProgress() const { return m_workProgress; }
     QString workLabel() const { return m_workLabel; }
     Q_INVOKABLE bool analyzeSelected();                 // Tempo + Tonart der Quelle
+    // Bewegung: Stabilisieren (0 leicht, 1 normal, 2 stark, −1 aus), Tempo-Rampe, Zwischenbilder
+    Q_INVOKABLE bool stabilizeSelected(int strength);
+    Q_INVOKABLE bool setSpeedRamp(int shape, double slow);
+    Q_INVOKABLE void setSmoothSlow(bool on);
     Q_INVOKABLE bool trackSelectedMask();               // Maske ab Abspielkopf verfolgen
     // Multicam: Videos über den Ton synchronisieren und als Gruppe anlegen
     Q_INVOKABLE bool createMulticam(const QStringList& assetIds);

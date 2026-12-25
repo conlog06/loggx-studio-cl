@@ -132,6 +132,20 @@ struct Keyframe {
 inline const char* const kKeyframeParams[] = {"opacity", "gainDb", "x", "y", "scale", "rotation", "blur", "maskX", "maskY"};
 bool isKeyframeParam(const std::string& name);
 
+// Stabilisieren: Ausgleich je Bild in Quellzeit (bleibt bei Schnitt, Tempo und
+// Verschieben richtig). Verschiebung in Bildbreiten der Quelle, Drehung in rad.
+struct StabFrame {
+    TimeUs src = 0;
+    float x = 0, y = 0, r = 0;
+};
+struct Stabilization {
+    std::vector<StabFrame> frames;   // sortiert nach src; leer = aus
+    double zoom = 1.0;               // damit kein Rand sichtbar wird
+    int strength = 1;
+    // Ausgleich für das Bild, das zur Quellzeit src gezeigt wird
+    StabFrame at(TimeUs src) const;
+};
+
 struct Clip {
     std::string id;
     ClipKind kind = ClipKind::Media;
@@ -161,12 +175,18 @@ struct Clip {
     std::string multicam;
     int angle = -1;
     bool audioOff = false;   // Ton dieses Clips stumm (Multicam: Ton kommt von der Hauptkamera)
+    Stabilization stab;
+    bool smoothSlow = false; // Zeitlupe: Zwischenbilder berechnen (optischer Fluss)
     std::string bgOf;        // Auto-Reframe: unscharfer Hintergrund für diesen Clip (id)
     TimeUs end() const { return start + duration; }
     // Zeit im Quellmaterial für einen Timeline-Zeitpunkt innerhalb des Clips.
-    TimeUs sourceTime(TimeUs timelineTime) const {
-        return in + static_cast<TimeUs>(static_cast<double>(timelineTime - start) * speed);
-    }
+    // Tempo-Rampe: Keyframes „speed“ (Faktor) – dann wird das Tempo aufsummiert.
+    TimeUs sourceTime(TimeUs timelineTime) const;
+    // Umkehrung: wo auf der Timeline liegt eine Quellzeit?
+    TimeUs timelineTime(TimeUs src) const;
+    TimeUs sourceEnd() const { return sourceTime(end()); }
+    bool hasRamp() const;
+    double speedAt(TimeUs t) const { return hasRamp() ? valueAt("speed", t) : speed; }
     // Wert eines Parameters zum Timeline-Zeitpunkt t (Keyframes linear
     // interpoliert, sonst der Grundwert).
     double valueAt(const std::string& param, TimeUs t) const;
@@ -308,6 +328,10 @@ struct Project {
     bool trimClipStart(const std::string& clipId, TimeUs newStart);
     bool trimClipEnd(const std::string& clipId, TimeUs newEnd);
     bool setClipSpeed(const std::string& clipId, double speed);
+    // Tempo-Rampe über den Clip: 0 aus, 1 schnell→langsam→schnell, 2 in die
+    // Zeitlupe, 3 aus der Zeitlupe, 4 Bullet Time (kurz fast stehen). slow = langsamster
+    // Faktor. Der gezeigte Quellbereich bleibt, die Länge ändert sich.
+    bool setSpeedRamp(const std::string& clipId, int shape, double slow);
     bool removeClip(const std::string& clipId, bool ripple = false);
     bool removeAsset(const std::string& assetId);   // nur wenn unbenutzt
     // Ganzen Song ins neue Tempo bringen: MIDI wird umgerechnet, Audio per

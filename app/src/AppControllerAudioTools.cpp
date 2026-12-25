@@ -698,8 +698,7 @@ bool AppController::autoSubtitles(int style, const QString& language, int qualit
             const MediaAsset* a = m_project.findAsset(c.assetId);
             if (!a || !a->hasAudio) continue;
             if (onlySelected && c.id != str(m_selected)) continue;
-            const double speed = c.speed > 0 ? c.speed : 1.0;
-            srcs.push_back({c.id, a->path, c.in, c.in + static_cast<TimeUs>(static_cast<double>(c.duration) * speed)});
+            srcs.push_back({c.id, a->path, c.in, c.sourceEnd()});
         }
     }
     if (srcs.empty()) {
@@ -775,8 +774,7 @@ bool AppController::removePauses(double minPauseSec, double keepSec, double thre
                 const MediaAsset* a = m_project.findAsset(c.assetId);
                 if (!a || !a->hasAudio) continue;
                 if (onlySelected && c.id != str(m_selected)) continue;
-                const double speed = c.speed > 0 ? c.speed : 1.0;
-                srcs.push_back({c.id, a->path, c.in, c.in + static_cast<TimeUs>(static_cast<double>(c.duration) * speed)});
+                srcs.push_back({c.id, a->path, c.in, c.sourceEnd()});
             }
         }
     if (srcs.empty()) {
@@ -812,10 +810,9 @@ bool AppController::removePauses(double minPauseSec, double keepSec, double thre
                         const Clip* c = snapshot->findClip(srcs[i].clipId);
                         if (!c) continue;
                         const auto found = findSilences(srcs[i].path, srcs[i].from, srcs[i].to, opt, words, err.get());
-                        const double speed = c->speed > 0 ? c->speed : 1.0;
                         for (const auto& r : found) {
-                            const TimeUs a = c->start + static_cast<TimeUs>(static_cast<double>(r.start - c->in) / speed);
-                            const TimeUs b = c->start + static_cast<TimeUs>(static_cast<double>(r.end - c->in) / speed);
+                            const TimeUs a = c->timelineTime(r.start);
+                            const TimeUs b = c->timelineTime(r.end);
                             const TimeUs ca = std::max(a, c->start), cb = std::min(b, c->end());
                             if (cb - ca >= 40'000) ranges->push_back({ca, cb});
                         }
@@ -894,8 +891,7 @@ bool AppController::autoDuck(const QVariantList& musicTracks, double duckDb, dou
                 musicClips.push_back(c.id);
                 continue;
             }
-            const double speed = c.speed > 0 ? c.speed : 1.0;
-            speech.push_back({c.id, a->path, c.in, c.in + static_cast<TimeUs>(static_cast<double>(c.duration) * speed)});
+            speech.push_back({c.id, a->path, c.in, c.sourceEnd()});
         }
     }
     if (musicClips.empty()) {
@@ -920,10 +916,9 @@ bool AppController::autoDuck(const QVariantList& musicTracks, double duckDb, dou
                     o.minPause = 300'000;
                     o.keep = 0;
                     const auto sil = findSilences(speech[i].path, speech[i].from, speech[i].to, o);
-                    const double speed = c->speed > 0 ? c->speed : 1.0;
                     for (const auto& r : speechRanges(sil, speech[i].from, speech[i].to)) {
-                        const TimeUs a = c->start + static_cast<TimeUs>(static_cast<double>(r.start - c->in) / speed);
-                        const TimeUs b = c->start + static_cast<TimeUs>(static_cast<double>(r.end - c->in) / speed);
+                        const TimeUs a = c->timelineTime(r.start);
+                        const TimeUs b = c->timelineTime(r.end);
                         if (b > a) ranges->push_back({std::max(a, c->start), std::min(b, c->end())});
                     }
                     progress(static_cast<double>(i + 1) / static_cast<double>(speech.size()));

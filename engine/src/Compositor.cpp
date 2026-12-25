@@ -35,6 +35,10 @@ struct Compositor::Source {
     VideoReader reader;
     std::string path;
     bool failed = false;
+    // Zeitlupe mit Zwischenbildern: aktuelles Bildpaar (Quellzeiten)
+    std::unique_ptr<FrameInterpolator> flow;
+    TimeUs flowA = -1, flowB = -1;
+    int flowW = 0, flowH = 0;
     // KI-Freistellung: letzte Maske (gleiches Bild → nicht neu rechnen)
     TimeUs maskTime = -1;
     int maskW = 0, maskH = 0;
@@ -447,7 +451,9 @@ void Compositor::drawClip(const Clip& clip, TimeUs t, int w, int h, std::vector<
     const double opacity = std::clamp(clip.valueAt("opacity", t), 0.0, 1.0) *
                            clip.fadeAt(std::clamp(t, clip.start, clip.end() - 1)) * extraOpacity;
     if (opacity <= 0.001) return;
-    const double scale = std::clamp(clip.valueAt("scale", t), 0.01, 20.0);
+    const bool stabilized = clip.kind == ClipKind::Media && !clip.stab.frames.empty();
+    const double scale = std::clamp(clip.valueAt("scale", t), 0.01, 20.0) * (stabilized ? clip.stab.zoom : 1.0);
+    StabFrame stab;
 
     // ---- Ebene erzeugen (in Ebenen-Pixeln)
     double baseW, baseH;   // Größe im Ausgabebild bei Skalierung 1
@@ -476,7 +482,36 @@ void Compositor::drawClip(const Clip& clip, TimeUs t, int w, int h, std::vector<
         const double k = std::min(scale, std::max(1.0, asset->width / baseW));
         lw = std::max(1, static_cast<int>(std::lround(baseW * k)));
         lh = std::max(1, static_cast<int>(std::lround(baseH * k)));
-        if (!source->reader.frameAt(clip.sourceTime(t), lw, lh, m_layer)) return;
+        const TimeUs srcTime = clip.sourceTime(t);
+        const bool between = clip.smoothSlow && !asset->isStill && asset->fps > 1 && clip.speedAt(t) * asset->fps < m_project->fps() * 0.95;
+        if (between && source->flow && source->flowW == lw && source->flowH == lh && srcTime >= source->flowA && srcTime < source->flowB) {
+            // gleiches Bildpaar wie zuletzt: nur neu mischen
+        } else {
+            if (!source->reader.frameAt(srcTime, lw, lh, m_layer)) return;
+            const TimeUs a = source->reader.frameTime(), aEnd = source->reader.frameEnd();
+            if (stabilized) stab = clip.stab.at(a);
+            source->flowA = source->flowB = -1;
+            if (between && aEnd > a) {
+                std::vector<std::uint8_t> next;
+                if (source->reader.frameAt(aEnd + 500, lw, lh, next) && source->reader.frameTime() > a) {
+                    if (!source->flow) source->flow = std::make_unique<FrameInterpolator>();
+                    source->flow->setPair(m_layer, std::move(next), lw, lh);
+                    source->flowA = a;
+                    source->flowB = source->reader.frameTime();
+                    source->flowW = lw;
+                    source->flowH = lh;
+                }
+            }
+        }
+        if (between && source->flowB > source->flowA) {
+            const double tau = static_cast<double>(srcTime - source->flowA) / static_cast<double>(source->flowB - source->flowA);
+            source->flow->render(tau, m_layer);
+            if (stabilized) {   // Ausgleich passend zum Zwischenbild
+                const StabFrame p = clip.stab.at(source->flowA), q = clip.stab.at(source->flowB);
+                const float f = static_cast<float>(std::clamp(tau, 0.0, 1.0));
+                stab = {srcTime, p.x + (q.x - p.x) * f, p.y + (q.y - p.y) * f, p.r + (q.r - p.r) * f};
+            }
+        }
         if (clip.fx.aiCutout) {
             const TimeUs st = clip.sourceTime(t);
             const std::string model = cutoutModel();
@@ -552,9 +587,15 @@ void Compositor::drawClip(const Clip& clip, TimeUs t, int w, int h, std::vector<
     }
 
     // ---- Ins Bild setzen
-    const double cx = w / 2.0 + clip.valueAt("x", t) * w;
-    const double cy = h / 2.0 + clip.valueAt("y", t) * h;
-    const double angle = clip.valueAt("rotation", t) * 3.14159265358979323846 / 180.0;
+    double cx = w / 2.0 + clip.valueAt("x", t) * w;
+    double cy = h / 2.0 + clip.valueAt("y", t) * h;
+    double angle = clip.valueAt("rotation", t) * 3.14159265358979323846 / 180.0;
+    if (stabilized) {   // Ausgleich im Bild des Clips, danach die eigene Bewegung
+        const double sx = stab.x * baseW * scale * (fx.mirrorH ? -1 : 1), sy = stab.y * baseW * scale * (fx.mirrorV ? -1 : 1);
+        cx += std::cos(angle) * sx - std::sin(angle) * sy;
+        cy += std::sin(angle) * sx + std::cos(angle) * sy;
+        angle += stab.r * (fx.mirrorH != fx.mirrorV ? -1 : 1);
+    }
     const double outW = baseW * scale, outH = baseH * scale;
     const bool masked = clip.mask.shape != MaskShape::None;
     // Maskenposition kann animiert sein (Keyframes oder Masken-Tracking)
