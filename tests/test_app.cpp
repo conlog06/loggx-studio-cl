@@ -1748,7 +1748,7 @@ int main(int argc, char** argv) {
     // ------------------------------------------- Live-Modus: Szenen, Mischpult, Ausgabe
     {
         CHECK(loggx::liveProtocolAvailable("rtmp"));
-        std::printf("RTMPS: %s\n", loggx::liveProtocolAvailable("rtmps") ? "ja" : "nein");
+        CHECK(loggx::liveProtocolAvailable("rtmps") && loggx::liveProtocolAvailable("https"));   // FFmpeg ohne Netz gebaut?
         // Chat-Zeile, Kanalname, Platzhalter
         LiveChatLine line;
         CHECK(LiveChat::parse(QStringLiteral("@badge-info=;color=#FF0000;display-name=Max_M;x=1 :max_m!max_m@max_m.tmi.twitch.tv PRIVMSG #kanal :Hallo :) <b>"), &line));

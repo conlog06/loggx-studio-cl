@@ -194,19 +194,19 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: vcpkg-cache
-          key: vcpkg-ffmpeg-dav1d-rubberband-rtmidi-x64-windows-v4
+          key: vcpkg-ffmpeg-dav1d-rubberband-rtmidi-x64-windows-v5
       - name: FFmpeg und Rubber Band
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path vcpkg-cache | Out-Null
-          & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install "ffmpeg[core,avcodec,avformat,swscale,swresample,mp3lame,opus,vorbis,dav1d,svt-av1,nvcodec,amf]:x64-windows" "rubberband:x64-windows" "nlohmann-json:x64-windows" "rtmidi:x64-windows" "libraw:x64-windows"
+          & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install "ffmpeg[core,network,avcodec,avformat,swscale,swresample,mp3lame,opus,vorbis,dav1d,svt-av1,nvcodec,amf]:x64-windows" "rubberband:x64-windows" "nlohmann-json:x64-windows" "rtmidi:x64-windows" "libraw:x64-windows"
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: vcpkg-Cache sichern
         if: steps.vcpkg-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: vcpkg-cache
-          key: vcpkg-ffmpeg-dav1d-rubberband-rtmidi-x64-windows-v4
+          key: vcpkg-ffmpeg-dav1d-rubberband-rtmidi-x64-windows-v5
       - name: ONNX Runtime
         shell: pwsh
         run: |
