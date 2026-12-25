@@ -669,7 +669,10 @@ QRhi::Implementation pickApi() {
 #if defined(Q_OS_MACOS) || defined(Q_OS_IOS)
     return QRhi::Metal;
 #elif defined(Q_OS_WIN)
-    return QRhi::D3D12;
+    // D3D11 statt D3D12: Bei D3D12 teilen sich Vorschau und Export ein Gerät;
+    // das Anlegen und Schließen nebeneinander stürzte in etwa jedem zehnten
+    // Testlauf ab (Software-Grafik WARP), mit D3D11 in 40 Läufen nie.
+    return QRhi::D3D11;
 #else
     return QRhi::Vulkan;
 #endif
@@ -703,7 +706,7 @@ QString initGpuRendering() {
     const QRhi::Implementation first = pickApi();
     order.push_back(first);
 #ifdef Q_OS_WIN
-    if (first == QRhi::D3D12) order.push_back(QRhi::D3D11);
+    if (first != QRhi::D3D11) order.push_back(QRhi::D3D11);
 #endif
     if (first != QRhi::OpenGLES2) order.push_back(QRhi::OpenGLES2);
 #if LX_VULKAN
