@@ -1,3 +1,12 @@
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <winsock2.h>
+#include <windows.h>
+#include <combaseapi.h>
+#endif
+
 #include "loggx/media/LiveOutput.h"
 
 #include <algorithm>
@@ -455,6 +464,24 @@ LiveEncoder::~LiveEncoder() { close(); }
 std::string LiveEncoder::encoderName() const { return d->name; }
 
 bool LiveEncoder::open(const LiveSettings& settings, std::string* error) {
+#ifdef _WIN32
+    // Der Windows-Encoder (Media Foundation) startet nicht aus einem GUI-Thread
+    // (STA). Deshalb in einem eigenen Thread öffnen; der Prozess behält dafür
+    // dauerhaft eine MTA.
+    static const bool mta = [] {
+        CO_MTA_USAGE_COOKIE cookie;
+        return SUCCEEDED(CoIncrementMTAUsage(&cookie));
+    }();
+    (void)mta;
+    bool ok = false;
+    std::thread([&] { ok = openHere(settings, error); }).join();
+    return ok;
+#else
+    return openHere(settings, error);
+#endif
+}
+
+bool LiveEncoder::openHere(const LiveSettings& settings, std::string* error) {
     ff::quietLogs();
     close();
     d->s = settings;
