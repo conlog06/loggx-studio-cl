@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <map>
 #include <memory>
@@ -80,6 +81,8 @@ struct Ubo {
 class RhiBackend final : public GpuBackend {
 public:
     ~RhiBackend() override {
+        std::fprintf(stderr, "RHI %p zu, frames %llu, inFrame %d, Thread %p\n", static_cast<void*>(this), (unsigned long long)m_frame, m_inFrame, QThread::currentThreadId());
+        if (qEnvironmentVariableIsSet("LOGGX_GPU_LEAK")) return;
         if (m_rhi) {
             m_rhi->finish();
             releaseFrame();
@@ -101,6 +104,7 @@ public:
             delete m_rhi;
         }
         if (m_surface) pool().give(m_surface);
+        std::fprintf(stderr, "RHI %p fertig zu\n", static_cast<void*>(this));
     }
 
     bool init(QRhi::Implementation api) {
@@ -192,6 +196,7 @@ public:
         m_w = w;
         m_h = h;
         if (!ensure(m_out, w, h, QRhiTexture::RGBA8, true)) return false;
+        if (m_frame < 4 || m_frame % 50 == 0) std::fprintf(stderr, "RHI %p Bild %llu %dx%d Thread %p\n", static_cast<void*>(this), (unsigned long long)m_frame, w, h, QThread::currentThreadId());
         m_target = &m_out;
         // Schwarz, deckend
         m_cb->beginPass(m_out.rtClear, QColor(0, 0, 0, 255), {1.0f, 0}, takeUpdates());

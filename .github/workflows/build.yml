@@ -64,7 +64,12 @@ jobs:
           # Fremde DLLs (vcpkg) auch dann finden, wenn sie nicht neben den Tests liegen
           $env:PATH = "$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows\bin;$env:PATH"
           $exe = (Get-ChildItem build -Recurse -Filter test_app.exe | Select-Object -First 1).FullName
-          for ($i = 1; $i -le 40; $i++) { & $exe *> "lauf.txt"; $c = $LASTEXITCODE; Write-Host "Lauf $i -> $c"; if ($c -ne 0) { Get-Content lauf.txt | Select-String -NotMatch "AMF|nvenc" | Select-Object -Last 70 } }
+          foreach ($v in "normal", "d3d11", "leak") {
+            Remove-Item Env:LOGGX_GPU_API, Env:LOGGX_GPU_LEAK -ErrorAction SilentlyContinue
+            if ($v -eq "d3d11") { $env:LOGGX_GPU_API = "d3d11" }
+            if ($v -eq "leak") { $env:LOGGX_GPU_LEAK = "1" }
+            for ($i = 1; $i -le 40; $i++) { & $exe *> "lauf.txt"; $c = $LASTEXITCODE; Write-Host "$v $i -> $c"; if ($c -ne 0) { Get-Content lauf.txt | Select-String -NotMatch "AMF|nvenc" | Select-Object -Last 45 } }
+          }
           exit 0
           # Diagnose fürs Live-Streaming: verschlüsselte Verbindung (Schannel) und Encoder
           & (Get-ChildItem build -Recurse -Filter test_app.exe | Select-Object -First 1).FullName --live-probe
