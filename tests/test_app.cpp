@@ -24,6 +24,7 @@
 #include "GpuGl.h"
 #include "MicRecorder.h"
 #include "ModelManager.h"
+#include "CrashReport.h"
 #include "DjController.h"
 #include "DjVideoMix.h"
 #include "LiveStreamer.h"
@@ -641,6 +642,34 @@ int main(int argc, char** argv) {
             q.deleteProxies();
             for (const auto& a : q.project().assets) CHECK(a.proxy.empty());
             q.discardRecovery();
+        }
+        // Beispielprojekt, Warteschlange, Absturzbericht
+        {
+            AppController q;
+            q.newSampleProject();
+            CHECK(std::abs(q.duration() - 16.0) < 0.01 && !q.dirty() && q.project().tracks.size() >= 5);
+            const QString o1 = dir.filePath("q1.mp4"), sampleFile = dir.filePath("bsp.loggx");
+            CHECK(q.saveProjectAs(QUrl::fromLocalFile(sampleFile)));
+            // kurzes Projekt, damit der Test schnell bleibt
+            loggx::Project shortP = q.project();
+            shortP.rippleDeleteRange(1'000'000, shortP.duration());
+            CHECK(shortP.saveFile(sampleFile.toStdString()));
+            CHECK(q.openRecent(sampleFile));
+            CHECK(q.queueVideo(QUrl::fromLocalFile(o1), 160, 90, 0, 0, false));
+            CHECK(q.queueProjects({QUrl::fromLocalFile(sampleFile), QUrl::fromLocalFile(dir.filePath("fehlt.loggx"))}, QUrl::fromLocalFile(dir.path()), 120, 0, 0) == 1);
+            CHECK(q.exportQueue().size() == 2);
+            q.startQueue();
+            CHECK(waitFor([&] { return !q.queueRunning() && !q.exporting(); }, 120000));
+            for (const QVariant& v : q.exportQueue()) CHECK(v.toMap().value("state").toInt() == 2);
+            loggx::MediaAsset a1, a2;
+            CHECK(loggx::probeMedia(o1.toStdString(), a1) && loggx::probeMedia(dir.filePath("bsp.mp4").toStdString(), a2));
+            std::printf("Warteschlange: %dx%d %.1f s, %dx%d %.1f s\n", a1.width, a1.height, a1.duration / 1e6, a2.width, a2.height, a2.duration / 1e6);
+            CHECK(a1.width == 160 && a2.height == 120 && a1.hasAudio);
+            q.clearQueue();
+            CHECK(q.exportQueue().isEmpty());
+            const QString s = CrashReport::scrub(QDir::homePath() + "/Videos/x.mp4 rtmp://live.twitch.tv/app/geheim https://a.de/x?key=1");
+            CHECK(!s.contains(QDir::homePath()) && !s.contains("geheim") && !s.contains("key=1") && s.contains("x.mp4"));
+            CHECK(CrashReport::issueUrl(QString(20000, QLatin1Char('#')), "Notiz").toEncoded().size() < 7600);
         }
         // Latenzausgleich der Aufnahme: schon gelieferte Frames + Latenz
         CHECK(std::abs(AppController::micOffsetSeconds(4800, 48000, 0.12) - 0.22) < 1e-9);

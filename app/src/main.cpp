@@ -1,5 +1,7 @@
 #include <string>
+#include <cstdlib>
 #include <QCoreApplication>
+#include <QDir>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QIcon>
@@ -13,6 +15,7 @@
 
 #include "AppController.h"
 #include "GpuGl.h"
+#include "CrashReport.h"
 #include "DjController.h"
 #include "DjMidi.h"
 #include "Updater.h"
@@ -36,6 +39,7 @@ int main(int argc, char** argv) {
     QGuiApplication::setApplicationDisplayName(QStringLiteral("LXStudio"));
     QGuiApplication::setOrganizationName(QStringLiteral("LoggX"));
     QGuiApplication::setApplicationVersion(QStringLiteral(LOGGX_VERSION));
+    CrashReport::install();
     QGuiApplication::setWindowIcon(QIcon(QStringLiteral(":/resources/loggx-256.png")));
     // Eigener Stil (app/qml/LoggXStyle), fehlende Elemente kommen aus "Basic".
     QQuickStyle::setStyle(QStringLiteral("LoggXStyle"));
@@ -85,6 +89,7 @@ int main(int argc, char** argv) {
     DjController dj(&controller);
     DjMidi djmidi(&dj);
     Updater updater;
+    CrashReport crash;
     QObject::connect(&updater, &Updater::quitRequested, &app, [] { QTimer::singleShot(400, qApp, &QCoreApplication::quit); });
 
     // Aufruf: "LoggX Studio" [projekt.loggx] [--music] [--page N] [--tab N]
@@ -129,6 +134,10 @@ int main(int argc, char** argv) {
             showSubtitles = true;
         else if (args[i] == QLatin1String("--dialog") && i + 1 < args.size())   // Entwicklung: Dialog offen (duck, pause …)
             showDialog = args[++i];
+        else if (args[i] == QLatin1String("--sample"))
+            controller.newSampleProject(), pageGiven = true;
+        else if (args[i] == QLatin1String("--crash-test"))   // Entwicklung: Absturzbericht prüfen
+            QTimer::singleShot(500, [] { qWarning("Test-Absturz in %s", qPrintable(QDir::homePath())); std::abort(); });
         else if (args[i] == QLatin1String("--tab") && i + 1 < args.size())
             startTab = qBound(0, args[++i].toInt(), 1);
         else if (args[i] == QLatin1String("--select") && i + 1 < args.size())
@@ -160,6 +169,8 @@ int main(int argc, char** argv) {
     engine.rootContext()->setContextProperty(QStringLiteral("dj"), &dj);
     engine.rootContext()->setContextProperty(QStringLiteral("djmidi"), &djmidi);
     engine.rootContext()->setContextProperty(QStringLiteral("updater"), &updater);
+    engine.rootContext()->setContextProperty(QStringLiteral("crash"), &crash);
+    engine.rootContext()->setContextProperty(QStringLiteral("quietStart"), !screenshot.isEmpty());
     engine.rootContext()->setContextProperty(QStringLiteral("startPage"), startPage);
     engine.rootContext()->setContextProperty(QStringLiteral("startTab"), startTab);
     engine.rootContext()->setContextProperty(QStringLiteral("showLicense"), showLicense);

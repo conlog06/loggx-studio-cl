@@ -1260,8 +1260,13 @@ QString AppController::timecode(double seconds) const {
 
 void AppController::exportVideo(const QUrl& url, int width, int height, int codec, int quality, bool hdr) {
     if (m_exportWorker) return;
-    QString path = url.toLocalFile();
-    if (path.isEmpty()) return;
+    const QString path = url.toLocalFile();
+    ExportSettings settings;
+    if (path.isEmpty() || !videoSettings(m_project, path, width, height, codec, quality, hdr, settings)) return;
+    startExport(settings, ExportWorker::Video);
+}
+
+bool AppController::videoSettings(const Project& project, QString path, int width, int height, int codec, int quality, bool hdr, ExportSettings& settings) {
     const bool prores = codec == 2 || codec == 3;
     // ProRes gehört in eine MOV-Datei
     if (prores && QFileInfo(path).suffix().toLower() != QLatin1String("mov"))
@@ -1269,9 +1274,8 @@ void AppController::exportVideo(const QUrl& url, int width, int height, int code
     if (QFileInfo(path).suffix().isEmpty()) path += QStringLiteral(".mp4");
     if (!isPro() && (std::min(width, height) > 1080 || codec >= 1)) {
         setStatus(tr("4K/8K, H.265 und ProRes sind in der Pro-Edition enthalten"));
-        return;
+        return false;
     }
-    ExportSettings settings;
     settings.path = str(path);
     settings.width = std::max(16, width) & ~1;
     settings.height = std::max(16, height) & ~1;
@@ -1281,9 +1285,9 @@ void AppController::exportVideo(const QUrl& url, int width, int height, int code
                    : codec == 4 ? ExportSettings::Codec::AV1
                                 : ExportSettings::Codec::H264;
     settings.quality = std::clamp(quality, 0, 3);
-    settings.hdr = hdr && codec >= 1;   // HDR (HLG) nur mit H.265, ProRes oder AV1
-    settings.inputHlg = m_project.hdr;  // HDR-Projekt: Bilder sind schon HLG (bei SDR-Export umrechnen)
-    startExport(settings, ExportWorker::Video);
+    settings.hdr = hdr && codec >= 1;    // HDR (HLG) nur mit H.265, ProRes oder AV1
+    settings.inputHlg = project.hdr;     // HDR-Projekt: Bilder sind schon HLG (bei SDR-Export umrechnen)
+    return true;
 }
 
 void AppController::startExport(ExportSettings settings, int mode, const QString& stemsExt) {
@@ -1291,21 +1295,25 @@ void AppController::startExport(ExportSettings settings, int mode, const QString
         setStatus(tr("Das Projekt enthält keine Clips"));
         return;
     }
+    runExport(m_project, settings, mode, stemsExt, [this](bool, bool, const QString& message) { setStatus(message); });
+}
+
+void AppController::runExport(const Project& project, const ExportSettings& settings, int mode, const QString& stemsExt, ExportDone done) {
+    if (m_exportWorker) return;
     pause();
     m_exportProgress = 0.0;
-    m_exportWorker = new ExportWorker(m_project, settings, this, static_cast<ExportWorker::Mode>(mode), stemsExt);
+    m_exportWorker = new ExportWorker(project, settings, this, static_cast<ExportWorker::Mode>(mode), stemsExt);
     connect(m_exportWorker, &ExportWorker::progress, this, [this](double p) {
         m_exportProgress = p;
         emit exportChanged();
     });
-    connect(m_exportWorker, &ExportWorker::done, this,
-            [this](bool, bool, const QString& message) {
-                m_exportWorker->wait();
-                m_exportWorker->deleteLater();
-                m_exportWorker = nullptr;
-                emit exportChanged();
-                setStatus(message);
-            });
+    connect(m_exportWorker, &ExportWorker::done, this, [this, done](bool ok, bool cancelled, const QString& message) {
+        m_exportWorker->wait();
+        m_exportWorker->deleteLater();
+        m_exportWorker = nullptr;
+        emit exportChanged();
+        done(ok, cancelled, message);
+    });
     m_exportWorker->start();
     emit exportChanged();
     setStatus(tr("Export läuft …"));

@@ -9,6 +9,7 @@ import LoggXStyle
 Rectangle {
     id: root
     signal openRequested()
+    signal tourRequested()
     signal guard(var action)
     signal openDj()
     gradient: Gradient {
@@ -223,6 +224,7 @@ Rectangle {
                 RowLayout {
                     spacing: 8
                     Button { text: qsTr("Projekt öffnen …"); icon.name: "folder"; onClicked: root.openRequested() }
+                    Button { text: qsTr("Einführung"); icon.name: "sparkles"; flat: true; onClicked: root.tourRequested() }
                     Button {
                         flat: true
                         icon.name: "chevron-right"

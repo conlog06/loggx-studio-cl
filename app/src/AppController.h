@@ -64,6 +64,8 @@ class AppController : public QObject {
     Q_PROPERTY(bool canRedo READ canRedo NOTIFY undoChanged)
     Q_PROPERTY(bool exporting READ exporting NOTIFY exportChanged)
     Q_PROPERTY(double exportProgress READ exportProgress NOTIFY exportChanged)
+    Q_PROPERTY(QVariantList exportQueue READ exportQueue NOTIFY queueChanged)
+    Q_PROPERTY(bool queueRunning READ queueRunning NOTIFY queueChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(bool stretchAvailable READ stretchAvailable CONSTANT)
     Q_PROPERTY(double bpm READ bpm WRITE setBpm NOTIFY projectChanged)
@@ -500,10 +502,24 @@ public:
     Q_INVOKABLE void exportVideo(const QUrl& url, int width, int height, int codec = 0,
                                  int quality = 1, bool hdr = false);
     Q_INVOKABLE void cancelExport();
+    // Warteschlange: mehrere Exporte nacheinander (Stand des Projekts beim Hinzufügen)
+    QVariantList exportQueue() const;
+    bool queueRunning() const { return m_queueRunning; }
+    Q_INVOKABLE bool queueVideo(const QUrl& url, int width, int height, int codec, int quality, bool hdr);
+    // andere Projektdateien (z. B. Shorts) dazu; shortSide 0 = Größe des Projekts
+    Q_INVOKABLE int queueProjects(const QList<QUrl>& projects, const QUrl& folder, int shortSide, int codec, int quality);
+    Q_INVOKABLE void startQueue();
+    Q_INVOKABLE void removeFromQueue(int index);
+    Q_INVOKABLE void clearQueue();
+    // Einführung
+    Q_INVOKABLE void newSampleProject();
+    Q_INVOKABLE bool tourDone() const;
+    Q_INVOKABLE void setTourDone();
 
 signals:
     void projectChanged();
     void highlightsChanged();
+    void queueChanged();
     void fileChanged();
     void positionChanged();
     void playingChanged();
@@ -565,6 +581,19 @@ private:
     void handleMidi(int status, int data1, int data2);
     loggx::TimeUs clockPosition() const;
     void startExport(loggx::ExportSettings settings, int mode, const QString& stemsExt = {});
+    using ExportDone = std::function<void(bool ok, bool cancelled, const QString& message)>;
+    void runExport(const loggx::Project& project, const loggx::ExportSettings& settings, int mode, const QString& stemsExt, ExportDone done);
+    bool videoSettings(const loggx::Project& project, QString path, int width, int height, int codec, int quality, bool hdr, loggx::ExportSettings& out);
+    struct QueuedExport {
+        loggx::Project project;
+        loggx::ExportSettings settings;
+        int state = 0;   // 0 wartet, 1 läuft, 2 fertig, 3 Fehler
+        QString message;
+    };
+    std::vector<QueuedExport> m_queue;
+    bool m_queueRunning = false;
+    bool enqueue(const loggx::Project& project, const QString& path, int width, int height, int codec, int quality, bool hdr);
+    void runNextInQueue();
 
     loggx::Project m_project;
     std::shared_ptr<const loggx::Project> m_shared;

@@ -46,6 +46,10 @@ ApplicationWindow {
         if (showLicense) licenseDialog.open()
         if (showSettings) { generalSettings.tab = settingsTab; generalSettings.open() }
         if (showSubtitles) subtitleDialog.open()
+        if (!quietStart && crash.pending) crashDialog.open()
+        else if (!quietStart && !app.tourDone() && app.showStart) tourAsk.open()
+        if (showDialog === "crash") crashDialog.open()
+        else if (showDialog === "tour") startTour()
         if (showDialog === "duck") duckDialog.open()
         else if (showDialog === "pause") pauseDialog.open()
         else if (showDialog === "stream") streamDialog.open()
@@ -61,6 +65,59 @@ ApplicationWindow {
                     window.page = 3
                 }
             })
+        }
+    }
+
+    function startTour() {
+        guarded(function () { app.newSampleProject(); window.djMode = false; tour.start() })
+    }
+
+    Dialog {
+        id: tourAsk
+        title: qsTr("Neu hier?")
+        modal: true
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: 440
+        footer: DialogButtonBox {
+            Button { text: qsTr("Einführung starten"); highlighted: true; DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole }
+            Button { text: qsTr("Nein danke"); DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+        }
+        onAccepted: window.startTour()
+        onRejected: app.setTourDone()
+        contentItem: Label {
+            wrapMode: Text.WordWrap
+            text: qsTr("Eine Minute, sieben Schritte, mit einem fertigen Beispielprojekt. Du findest die Einführung später auch auf dem Startbildschirm.")
+        }
+    }
+
+    // Nach einem Absturz: nichts geht von allein raus
+    Dialog {
+        id: crashDialog
+        title: qsTr("LXStudio ist beim letzten Mal abgestürzt")
+        modal: true
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: 620
+        height: Math.min(window.height - 80, 560)
+        footer: DialogButtonBox {
+            Button { text: qsTr("Auf GitHub melden …"); highlighted: true; onClicked: { crash.openIssue(crashNote.text); crashDialog.close() } }
+            Button { text: qsTr("Kopieren"); onClicked: crash.copy(crashNote.text) }
+            Button { text: qsTr("Nicht senden"); onClicked: { crash.discard(); crashDialog.close() } }
+        }
+        contentItem: ColumnLayout {
+            spacing: 8
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: qsTr("Ein Bericht hilft, den Fehler zu finden. Es wird nichts automatisch gesendet: „Auf GitHub melden“ öffnet den Browser, dort siehst du alles noch einmal und schickst es selbst ab. Der Bericht ist dann öffentlich lesbar.")
+            }
+            TextField { id: crashNote; Layout.fillWidth: true; placeholderText: qsTr("Was hast du gerade gemacht? (freiwillig)") }
+            ScrollView {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                TextArea { readOnly: true; text: crash.text; font.family: "monospace"; font.pixelSize: 11; color: Theme.dim; wrapMode: Text.WrapAnywhere }
+            }
         }
     }
 
@@ -910,8 +967,14 @@ ApplicationWindow {
             onOpenRequested: guarded(function () { openDialog.open() })
             onGuard: function (action) { window.guarded(action) }
             onOpenDj: window.djMode = true
+            onTourRequested: window.startTour()
         }
         DjPage { active: window.djMode }
+    }
+    TourOverlay {
+        id: tour
+        onGoTo: function (p) { window.djMode = p === 6; if (p !== 6) window.page = p }
+        onFinished: { app.setTourDone(); window.djMode = false; window.page = 1 }
     }
 
     // ------------------------------------------------------------ Fußzeile

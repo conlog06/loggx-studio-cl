@@ -14,6 +14,8 @@ qt_add_executable(loggx-studio
   src/AppControllerTools.cpp
   src/AppControllerAudioTools.cpp
   src/AppControllerText.cpp
+  src/AppControllerExtras.cpp
+  src/CrashReport.cpp src/CrashReport.h
   src/LiveStreamer.cpp src/LiveStreamer.h
   src/ModelManager.cpp src/ModelManager.h
   src/DjController.cpp src/DjController.h
@@ -34,6 +36,7 @@ qt_add_resources(loggx-studio "qml"
     qml/Main.qml
     qml/EditPage.qml
     qml/TextPanel.qml
+    qml/TourOverlay.qml
     qml/MediaPage.qml
     qml/ExportPage.qml
     qml/Inspector.qml
@@ -157,6 +160,8 @@ if(LOGGX_BUILD_TESTS)
     src/AppControllerTools.cpp
     src/AppControllerAudioTools.cpp
     src/AppControllerText.cpp
+    src/AppControllerExtras.cpp
+    src/CrashReport.cpp src/CrashReport.h
     src/LiveStreamer.cpp src/LiveStreamer.h
     src/DjVideoMix.cpp src/DjVideoMix.h
     src/ModelManager.cpp src/ModelManager.h

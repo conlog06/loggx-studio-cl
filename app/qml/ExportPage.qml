@@ -70,6 +70,28 @@ Rectangle {
         onAccepted: app.exportVideo(selectedFile, root.target.w, root.target.h, codecBox.currentIndex, qualityBox.currentIndex, hdrBox.checked && hdrBox.enabled)
     }
     FileDialog {
+        id: queueDialog
+        title: qsTr("Zur Warteschlange hinzufügen")
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: videoDialog.defaultSuffix
+        nameFilters: videoDialog.nameFilters
+        onAccepted: app.queueVideo(selectedFile, root.target.w, root.target.h, codecBox.currentIndex, qualityBox.currentIndex, hdrBox.checked && hdrBox.enabled)
+    }
+    // Andere Projekte (z. B. Shorts) mit denselben Einstellungen
+    FileDialog {
+        id: queueProjectsDialog
+        title: qsTr("Projekte für die Warteschlange wählen")
+        fileMode: FileDialog.OpenFiles
+        nameFilters: [qsTr("LXStudio-Projekte (*.loggx)")]
+        onAccepted: { queueFolderDialog.files = selectedFiles; queueFolderDialog.open() }
+    }
+    FolderDialog {
+        id: queueFolderDialog
+        property var files: []
+        title: qsTr("Zielordner für die Videos")
+        onAccepted: app.queueProjects(files, selectedFolder, root.sizes[sizeBox.currentIndex].h, codecBox.currentIndex, qualityBox.currentIndex)
+    }
+    FileDialog {
         id: audioDialog
         title: qsTr("Audio exportieren")
         fileMode: FileDialog.SaveFile
@@ -341,6 +363,12 @@ Rectangle {
                         onClicked: [videoDialog, audioDialog, stemsDialog, midiDialog][root.kind].open()
                     }
                     Button {
+                        text: qsTr("Zur Warteschlange …")
+                        visible: root.kind === 0
+                        enabled: app.duration > 0 && !(root.needsPro && !app.isPro)
+                        onClicked: queueDialog.open()
+                    }
+                    Button {
                         text: qsTr("Abbrechen")
                         visible: app.exporting
                         onClicked: app.cancelExport()
@@ -348,6 +376,38 @@ Rectangle {
                     Label {
                         visible: app.exporting
                         text: Math.round(app.exportProgress * 100) + " %"
+                    }
+                }
+                // ------------------------------------------ Warteschlange
+                ColumnLayout {
+                    visible: root.kind === 0
+                    Layout.fillWidth: true
+                    spacing: 4
+                    RowLayout {
+                        Label { text: qsTr("Warteschlange"); font.bold: true; Layout.fillWidth: true }
+                        Button { text: qsTr("Projekte …"); flat: true; onClicked: queueProjectsDialog.open()
+                                 ToolTip.visible: hovered; ToolTip.text: qsTr("Andere Projektdateien (z. B. deine Shorts) mit den Einstellungen oben hinzufügen") }
+                        Button { text: qsTr("Leeren"); flat: true; visible: app.exportQueue.length > 0; onClicked: app.clearQueue() }
+                        Button { text: qsTr("Alle exportieren"); highlighted: true; visible: app.exportQueue.length > 0
+                                 enabled: !app.exporting && !app.queueRunning && app.exportQueue.some(q => q.state === 0); onClicked: app.startQueue() }
+                    }
+                    Repeater {
+                        model: app.exportQueue
+                        RowLayout {
+                            required property int index
+                            required property var modelData
+                            Layout.fillWidth: true
+                            Label { text: modelData.name; Layout.fillWidth: true; elide: Text.ElideMiddle }
+                            Label { text: modelData.info; color: Theme.dim }
+                            Label {
+                                text: [qsTr("wartet"), Math.round(app.exportProgress * 100) + " %", qsTr("fertig"), qsTr("Fehler")][modelData.state]
+                                color: modelData.state === 3 ? Theme.warn : modelData.state === 1 ? Theme.accent : Theme.dim
+                                HoverHandler { id: hov }
+                                ToolTip.visible: hov.hovered && modelData.message !== ""
+                                ToolTip.text: modelData.message
+                            }
+                            IconButton { iconName: "trash"; tip: qsTr("Entfernen"); enabled: modelData.state !== 1; onClicked: app.removeFromQueue(index) }
+                        }
                     }
                 }
                 Label {
