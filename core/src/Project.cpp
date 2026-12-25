@@ -25,6 +25,7 @@ void sortClips(Track& track) {
 
 // Wie viel Timeline-Zeit das Quellmaterial ab `in` bei `speed` noch hergibt.
 TimeUs maxDurationFor(const Project& p, const Clip& c, TimeUs in, double speed) {
+    if (const Project* inner = p.compoundOf(c)) return static_cast<TimeUs>(static_cast<double>(inner->duration() - in) / speed);
     if (c.kind != ClipKind::Media) return INT64_MAX / 4;
     const MediaAsset* asset = p.findAsset(c.assetId);
     if (!asset || asset->isStill || asset->duration <= 0) return INT64_MAX / 4;
@@ -55,6 +56,7 @@ const char* clipKindName(ClipKind k) {
     switch (k) {
         case ClipKind::Title: return "title";
         case ClipKind::Midi: return "midi";
+        case ClipKind::Compound: return "compound";
         default: return "media";
     }
 }
@@ -62,6 +64,7 @@ const char* clipKindName(ClipKind k) {
 ClipKind clipKindFromName(const std::string& s) {
     if (s == "title") return ClipKind::Title;
     if (s == "midi") return ClipKind::Midi;
+    if (s == "compound") return ClipKind::Compound;
     return ClipKind::Media;
 }
 
@@ -430,6 +433,7 @@ std::string Project::pasteClip(const Clip& source, const std::string& trackId, T
     switch (source.kind) {
     case ClipKind::Title: fits = track->kind == TrackKind::Video; break;
     case ClipKind::Midi: fits = track->kind == TrackKind::Instrument; break;
+    case ClipKind::Compound: fits = track->kind == TrackKind::Video && compoundOf(source); break;
     case ClipKind::Media:
         if (const MediaAsset* asset = findAsset(source.assetId)) fits = trackAccepts(*track, *asset);
         break;
@@ -496,6 +500,119 @@ int Project::transposeAll(int semitones) {
         }
     }
     return changed;
+}
+
+const Project* Project::compoundOf(const Clip& c) const {
+    if (c.kind != ClipKind::Compound) return nullptr;
+    for (const Compound& k : compounds)
+        if (k.id == c.assetId) return k.project.get();
+    return nullptr;
+}
+
+std::string Project::groupClips(const std::vector<std::string>& ids, const std::string& groupName) {
+    const auto wanted = [&](const Clip& c) { return std::find(ids.begin(), ids.end(), c.id) != ids.end(); };
+    TimeUs a = INT64_MAX, b = 0;
+    std::string home;   // oberste Videospur mit einem der Clips
+    std::size_t count = 0;
+    for (const Track& t : tracks)
+        for (const Clip& c : t.clips)
+            if (wanted(c)) {
+                a = std::min(a, c.start);
+                b = std::max(b, c.end());
+                ++count;
+                if (home.empty() && t.kind == TrackKind::Video) home = t.id;
+            }
+    if (count < 1 || b <= a) return {};
+    auto inner = std::make_shared<Project>(*this);
+    inner->name = groupName;
+    inner->masterGain = 1.0;
+    inner->transcript.clear();
+    inner->multicams.clear();
+    for (Track& t : inner->tracks) {
+        t.clips.erase(std::remove_if(t.clips.begin(), t.clips.end(), [&](const Clip& c) { return !wanted(c); }), t.clips.end());
+        t.solo = false;
+        for (Clip& c : t.clips) {
+            c.start -= a;
+            c.multicam.clear();
+            c.angle = -1;
+        }
+    }
+    inner->tracks.erase(std::remove_if(inner->tracks.begin(), inner->tracks.end(), [](const Track& t) { return t.clips.empty(); }), inner->tracks.end());
+    inner->beatOffset -= a;
+    // nur gebrauchte Medien mitnehmen (sie bleiben auch außen in der Liste)
+    inner->assets.erase(std::remove_if(inner->assets.begin(), inner->assets.end(), [&](const MediaAsset& m) {
+        Project probe = *inner;
+        return probe.removeAsset(m.id);
+    }), inner->assets.end());
+
+    for (Track& t : tracks) t.clips.erase(std::remove_if(t.clips.begin(), t.clips.end(), wanted), t.clips.end());
+    Clip c;
+    c.kind = ClipKind::Compound;
+    c.id = "c" + std::to_string(nextId++);
+    c.assetId = "g" + std::to_string(nextId++);
+    c.title.text = groupName;
+    c.start = a;
+    c.duration = b - a;
+    compounds.push_back({c.assetId, std::move(inner)});
+    Track* track = home.empty() ? nullptr : findTrack(home);
+    if (!track || !rangeFree(*track, c.start, c.duration)) track = findTrack(addTrack(TrackKind::Video));
+    track->clips.push_back(c);
+    sortClips(*track);
+    return c.id;
+}
+
+std::vector<std::string> Project::ungroupClip(const std::string& clipId) {
+    const Clip* found = findClip(clipId);
+    const Project* src = found ? compoundOf(*found) : nullptr;
+    if (!src) return {};
+    const Clip group = *found;
+    Project inner = *src;
+    if (group.in + group.duration < inner.duration()) inner.rippleDeleteRange(group.in + group.duration, inner.duration());
+    if (group.in > 0) inner.rippleDeleteRange(0, group.in);
+    removeClip(clipId);
+    std::map<std::string, std::string> newId, assetMap;
+    for (const Track& t : inner.tracks)
+        for (const Clip& c : t.clips) newId[c.id] = "c" + std::to_string(nextId++);
+    for (const MediaAsset& m : inner.assets) {
+        const MediaAsset* same = findAsset(m.id);
+        assetMap[m.id] = same && same->path == m.path ? m.id : addAsset(m);
+    }
+    for (const Compound& k : inner.compounds)
+        if (std::none_of(compounds.begin(), compounds.end(), [&](const Compound& o) { return o.id == k.id; })) compounds.push_back(k);
+    std::vector<std::string> out;
+    // Videospuren von unten nach oben, weil neue oben eingefügt werden
+    std::vector<const Track*> order;
+    for (const Track& t : inner.tracks)
+        if (t.kind != TrackKind::Video) order.push_back(&t);
+    for (auto t = inner.tracks.rbegin(); t != inner.tracks.rend(); ++t)
+        if (t->kind == TrackKind::Video) order.push_back(&*t);
+    for (const Track* t : order) {
+        if (t->clips.empty()) continue;
+        // alte Spur wieder nehmen, wenn dort alles Platz hat, sonst eine neue
+        Track* target = findTrack(t->id);
+        if (target && target->kind != t->kind) target = nullptr;
+        if (target)
+            for (const Clip& c : t->clips)
+                if (target && !rangeFree(*target, c.start + group.start, c.duration)) target = nullptr;
+        if (!target) {
+            target = findTrack(addTrack(t->kind, t->name));
+            const std::string id = target->id;
+            Track copy = *t;
+            copy.id = id;
+            copy.clips.clear();
+            *target = std::move(copy);
+        }
+        for (Clip c : t->clips) {
+            c.id = newId[c.id];
+            c.start += group.start;
+            if (c.kind == ClipKind::Media) c.assetId = assetMap[c.assetId];
+            if (!c.bgOf.empty()) c.bgOf = newId.count(c.bgOf) ? newId[c.bgOf] : std::string();
+            out.push_back(c.id);
+            target->clips.push_back(std::move(c));
+        }
+        sortClips(*target);
+    }
+    return out;
 }
 
 std::string Project::addTitleClip(const std::string& trackId, TimeUs start,
@@ -721,6 +838,11 @@ bool Project::removeAsset(const std::string& assetId) {
     for (const auto& t : tracks)
         for (const auto& c : t.clips)
             if (c.kind == ClipKind::Media && c.assetId == assetId) return false;
+    for (const Compound& k : compounds) {   // steckt es in einer Zusammenfassung?
+        if (!k.project || !k.project->findAsset(assetId)) continue;
+        Project copy = *k.project;
+        if (!copy.removeAsset(assetId)) return false;
+    }
     const auto it = std::find_if(assets.begin(), assets.end(),
                                  [&](const MediaAsset& a) { return a.id == assetId; });
     if (it == assets.end()) return false;
@@ -786,7 +908,7 @@ namespace {
 json clipToJson(const Clip& c) {
     json jc = {{"id", c.id}, {"start", c.start}, {"in", c.in}, {"duration", c.duration}};
     if (c.kind != ClipKind::Media) jc["kind"] = clipKindName(c.kind);
-    if (c.kind == ClipKind::Media) jc["asset"] = c.assetId;
+    if (c.kind == ClipKind::Media || c.kind == ClipKind::Compound) jc["asset"] = c.assetId;
     if (c.speed != 1.0) jc["speed"] = c.speed;
     if (!c.multicam.empty()) jc["multicam"] = {{"group", c.multicam}, {"angle", c.angle}};
     if (c.audioOff) jc["audioOff"] = true;
@@ -834,6 +956,7 @@ json clipToJson(const Clip& c) {
                        {"color", t.color}, {"bold", t.bold}, {"align", t.align},
                        {"posY", t.posY}, {"box", t.box}, {"shadow", t.shadow}};
         if (t.outline > 0) jc["title"]["outline"] = t.outline;
+        if (!t.sticker.empty()) jc["title"]["sticker"] = t.sticker;
     }
     if (c.kind == ClipKind::Midi) {
         json notes = json::array();
@@ -953,6 +1076,7 @@ Clip clipFromJson(const json& jc) {
         c.title.box = t.value("box", 0.0);
         c.title.shadow = t.value("shadow", true);
         c.title.outline = t.value("outline", 0.0);
+        c.title.sticker = t.value("sticker", std::string());
     }
     for (const auto& n : jc.value("notes", json::array())) {
         if (!n.is_array() || n.size() < 4) continue;
@@ -1017,6 +1141,15 @@ std::string Project::toJson(const std::string& baseDir) const {
         j["assets"].push_back(std::move(ja));
     }
 
+    // Nur benutzte Zusammenfassungen speichern
+    json compoundList = json::array();
+    for (const Compound& k : compounds) {
+        bool used = false;
+        for (const Track& t : tracks)
+            for (const Clip& c : t.clips) used = used || (c.kind == ClipKind::Compound && c.assetId == k.id);
+        if (used && k.project) compoundList.push_back({{"id", k.id}, {"project", json::parse(k.project->toJson(baseDir))}});
+    }
+    if (!compoundList.empty()) j["compounds"] = std::move(compoundList);
     j["multicams"] = json::array();
     for (const auto& g : multicams) {
         json jg = {{"id", g.id}, {"name", g.name}, {"start", g.start}, {"programTrack", g.programTrack}, {"audioTrack", g.audioTrack}};
@@ -1134,6 +1267,10 @@ bool Project::fromJson(const std::string& text, const std::string& baseDir, Proj
                 g.angles.push_back({ja.value("asset", ""), ja.value("offset", TimeUs{0}), ja.value("name", "")});
             if (!g.id.empty()) p.multicams.push_back(std::move(g));
         }
+        for (const auto& jk : j.value("compounds", json::array())) {
+            auto inner = std::make_shared<Project>();
+            if (jk.contains("project") && fromJson(jk["project"].dump(), baseDir, *inner)) p.compounds.push_back({jk.value("id", std::string()), std::move(inner)});
+        }
         for (const auto& jt : j.value("tracks", json::array())) {
             Track t;
             t.id = jt.at("id").get<std::string>();
@@ -1190,6 +1327,7 @@ bool Project::fromJson(const std::string& text, const std::string& baseDir, Proj
                 const bool kindOk = (c.kind == ClipKind::Media && t.kind != TrackKind::Instrument &&
                                      p.findAsset(c.assetId)) ||
                                     (c.kind == ClipKind::Title && t.kind == TrackKind::Video) ||
+                                    (c.kind == ClipKind::Compound && t.kind == TrackKind::Video && p.compoundOf(c)) ||
                                     (c.kind == ClipKind::Midi && t.kind == TrackKind::Instrument);
                 if (!kindOk || c.duration < kMinClipDuration || c.start < 0 || c.in < 0 ||
                     !(c.speed >= 0.1 && c.speed <= 10.0))

@@ -51,6 +51,10 @@ Compositor::~Compositor() = default;
 
 void Compositor::setProject(std::shared_ptr<const Project> project) {
     m_project = std::move(project);
+    for (auto it = m_nested.begin(); it != m_nested.end();) {
+        const Clip* c = m_project ? m_project->findClip(it->first) : nullptr;
+        it = c && c->kind == ClipKind::Compound ? std::next(it) : m_nested.erase(it);
+    }
     // Decoder von gelöschten Clips oder ausgetauschten Dateien schließen.
     for (auto it = m_sources.begin(); it != m_sources.end();) {
         const Clip* clip = m_project ? m_project->findClip(it->first) : nullptr;
@@ -104,7 +108,7 @@ void maskRow(const Mask& m, int y, int w, int h, std::vector<float>& out) {
 std::string titleKey(const Title& t, int w, int h) {
     std::ostringstream ss;
     ss << w << 'x' << h << '|' << t.text << '|' << t.font << '|' << t.size << '|' << t.color << '|'
-       << t.bold << '|' << t.align << '|' << t.posY << '|' << t.box << '|' << t.shadow << '|' << t.outline;
+       << t.bold << '|' << t.align << '|' << t.posY << '|' << t.box << '|' << t.shadow << '|' << t.outline << '|' << t.sticker;
     return ss.str();
 }
 
@@ -125,10 +129,10 @@ void Compositor::render(TimeUs t, int w, int h, std::vector<std::uint8_t>& rgba)
     rgba.resize(bytes);
     for (std::size_t i = 0; i < bytes; i += 4) {
         rgba[i] = rgba[i + 1] = rgba[i + 2] = 0;
-        rgba[i + 3] = 255;
+        rgba[i + 3] = m_transparent ? 0 : 255;
     }
     if (!m_project) return;
-    if (renderGpu(t, w, h, rgba)) return;
+    if (!m_transparent && renderGpu(t, w, h, rgba)) return;
     const Project& project = *m_project;
 
     // Unterste Spur zuerst: die erste Spur der Liste liegt oben.
@@ -184,6 +188,17 @@ void Compositor::render(TimeUs t, int w, int h, std::vector<std::uint8_t>& rgba)
             }
         });
     }
+    if (m_transparent) unpremultiply(rgba);
+}
+
+void Compositor::unpremultiply(std::vector<std::uint8_t>& px) {
+    parallelRows(0, static_cast<int>(px.size() / 4096) + 1, [&](int a, int b) {
+        for (std::size_t i = static_cast<std::size_t>(a) * 4096; i < std::min(px.size(), static_cast<std::size_t>(b) * 4096); i += 4) {
+            const int al = px[i + 3];
+            if (al == 0 || al == 255) continue;
+            for (int c = 0; c < 3; ++c) px[i + c] = static_cast<std::uint8_t>(std::min(255, (px[i + c] * 255 + al / 2) / al));
+        }
+    });
 }
 
 void Compositor::mixTransition(TransitionType type, double p, int w, int h) {
@@ -551,6 +566,22 @@ void Compositor::drawClip(const Clip& clip, TimeUs t, int w, int h, std::vector<
             cache.key = key;
         }
         m_layer = cache.rgba;
+    } else if (const Project* inner = m_project->compoundOf(clip)) {
+        auto& nested = m_nested[clip.id];
+        if (!nested) {
+            nested = std::make_unique<Compositor>();
+            nested->setTransparent(true);
+        }
+        nested->setUseProxies(m_useProxies);
+        if (m_titles) nested->setTitleRasterizer(m_titles);
+        if (nested->m_project.get() != inner)
+            for (const Compound& k : m_project->compounds)
+                if (k.id == clip.assetId) nested->setProject(k.project);
+        baseW = w;
+        baseH = h;
+        lw = w;
+        lh = h;
+        nested->render(clip.sourceTime(t), w, h, m_layer);
     } else {
         return;
     }

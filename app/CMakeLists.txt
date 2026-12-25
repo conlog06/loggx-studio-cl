@@ -7,7 +7,7 @@ qt_add_executable(loggx-studio
   src/Items.cpp src/Items.h
   src/Workers.cpp src/Workers.h
   src/MediaCache.cpp src/MediaCache.h
-  src/TitleRenderer.cpp src/TitleRenderer.h
+  src/TitleRenderer.cpp src/TitleRenderer.h src/Stickers.cpp src/Stickers.h
   src/GpuGl.h
   src/IconItem.cpp src/IconItem.h
   src/AppControllerMusic.cpp
@@ -156,7 +156,7 @@ if(LOGGX_BUILD_TESTS)
     src/AppController.cpp src/AppController.h
     src/Workers.cpp src/Workers.h
     src/MediaCache.cpp src/MediaCache.h
-    src/TitleRenderer.cpp src/TitleRenderer.h
+    src/TitleRenderer.cpp src/TitleRenderer.h src/Stickers.cpp src/Stickers.h
     src/GpuGl.h
     src/AppControllerMusic.cpp
     src/AppControllerTools.cpp
@@ -184,7 +184,7 @@ if(LOGGX_BUILD_TESTS)
 endif()
 
 # Kommandozeilen-Export mit Titeln (Schrift über Qt, ohne Fenster)
-qt_add_executable(loggx-render-qt ../tools/loggx_render.cpp src/TitleRenderer.cpp src/TitleRenderer.h)
+qt_add_executable(loggx-render-qt ../tools/loggx_render.cpp src/TitleRenderer.cpp src/TitleRenderer.h src/Stickers.cpp src/Stickers.h)
 target_compile_definitions(loggx-render-qt PRIVATE LOGGX_WITH_QT_TITLES)
 target_include_directories(loggx-render-qt PRIVATE src)
 target_link_libraries(loggx-render-qt PRIVATE loggx_engine Qt6::Gui)

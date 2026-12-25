@@ -144,6 +144,40 @@ void testJsonRoundTrip() {
     std::string error;
     CHECK(Project::fromJson(p.toJson(), {}, q, &error));
     CHECK(q.hdr);
+    // Zusammenfassen und auflösen
+    {
+        Project g = Project::createDefault();
+        MediaAsset m;
+        m.path = "/x/a.mp4";
+        m.hasVideo = m.hasAudio = true;
+        m.width = 1920;
+        m.height = 1080;
+        m.duration = 10'000'000;
+        const std::string as = g.addAsset(m), v = g.addClip(g.tracks[1].id, as, 2'000'000);
+        const std::string t = g.addTitleClip(g.tracks[0].id, 3'000'000, "Hi");
+        g.findClip(t)->title.sticker = "herz";
+        const std::string snd = g.addClip(g.tracks[2].id, as, 2'000'000);
+        const std::string stay = g.addTitleClip(g.tracks[0].id, 13'000'000, "Bleibt");
+        const std::string grp = g.groupClips({v, t, snd}, "G");
+        CHECK(!grp.empty() && g.findClip(grp)->start == 2'000'000 && g.findClip(grp)->duration == 10'000'000);
+        CHECK(!g.findClip(v) && !g.findClip(snd) && g.findClip(stay));
+        CHECK(!g.removeAsset(as));
+        CHECK(!g.trimClipEnd(grp, 12'500'000) && g.trimClipEnd(grp, 11'000'000));
+        CHECK(g.trimClipStart(grp, 2'500'000));
+        Project h;
+        CHECK(Project::fromJson(g.toJson("/x"), "/x", h) && h.findClip(grp) && h.compoundOf(*h.findClip(grp)));
+        CHECK(h.compoundOf(*h.findClip(grp))->duration() == 10'000'000);
+        const auto back = h.ungroupClip(grp);
+        CHECK(back.size() == 3 && !h.findClip(grp) && h.duration() >= 13'000'000);
+        int stickers = 0;
+        for (const auto& id : back) {
+            const Clip* c = h.findClip(id);
+            CHECK(c && c->start >= 2'500'000 && c->end() <= 11'000'000);
+            if (c && c->kind == ClipKind::Media) CHECK(c->in == 500'000 && h.findAsset(c->assetId));
+            if (c && c->title.sticker == "herz") ++stickers;
+        }
+        CHECK(stickers == 1);
+    }
     CHECK(q.name == p.name);
     CHECK(q.width == 1280 && q.height == 720 && q.fpsNum == 30000 && q.fpsDen == 1001);
     CHECK(q.assets.size() == 1 && q.tracks.size() == p.tracks.size());

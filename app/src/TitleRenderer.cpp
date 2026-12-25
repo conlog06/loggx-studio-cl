@@ -9,6 +9,8 @@
 #include <QPainter>
 #include <QPainterPath>
 
+#include "Stickers.h"
+
 loggx::TitleRasterizer qtTitleRasterizer() {
     return [](const loggx::Title& t, int w, int h, std::vector<std::uint8_t>& rgba) {
         QImage image(w, h, QImage::Format_RGBA8888_Premultiplied);
@@ -17,6 +19,13 @@ loggx::TitleRasterizer qtTitleRasterizer() {
         p.setRenderHint(QPainter::Antialiasing);
         p.setRenderHint(QPainter::TextAntialiasing);
 
+        if (!t.sticker.empty()) {   // Sticker: size = Höhe als Anteil der kürzeren Bildseite
+            const double r = t.size * std::min(w, h) / 2.0;
+            p.translate(w / 2.0, t.posY * h);
+            p.scale(r, r);
+            drawSticker(p, QString::fromStdString(t.sticker));
+            p.resetTransform();
+        }
         QFont font;
         if (!t.font.empty()) font.setFamily(QString::fromStdString(t.font));
         font.setPixelSize(std::max(4, static_cast<int>(t.size * h)));
@@ -24,7 +33,7 @@ loggx::TitleRasterizer qtTitleRasterizer() {
         p.setFont(font);
         const QFontMetricsF fm(font);
 
-        const QStringList lines = QString::fromStdString(t.text).split(QLatin1Char('\n'));
+        const QStringList lines = t.sticker.empty() ? QString::fromStdString(t.text).split(QLatin1Char('\n')) : QStringList();
         const double lineH = fm.lineSpacing();
         const double blockH = lineH * lines.size();
         const double top = t.posY * h - blockH / 2.0;

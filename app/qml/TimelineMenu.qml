@@ -34,6 +34,8 @@ Item {
         MenuItem { text: qsTr("Kopieren"); hint: "Strg+C"; icon.name: "copy"; onTriggered: app.copySelected() }
         MenuItem { text: qsTr("Hier einfügen"); hint: "Strg+V"; enabled: app.canPaste; onTriggered: root.atHere(function () { app.pasteAtPlayhead() }) }
         MenuItem { text: qsTr("Duplizieren"); hint: "Strg+D"; onTriggered: app.duplicateSelected() }
+        MenuItem { text: qsTr("Zusammenfassen (%1 Clips)").arg(app.selectionCount); hint: "Strg+G"; visible: app.selectionCount > 1; height: visible ? implicitHeight : 0; onTriggered: app.groupSelected() }
+        MenuItem { text: qsTr("Gruppe auflösen"); hint: "Strg+Umschalt+G"; visible: clipMenu.c.isGroup === true; height: visible ? implicitHeight : 0; onTriggered: app.ungroupSelected() }
         MenuItem { text: qsTr("Hier teilen"); hint: "S"; onTriggered: root.atHere(function () { app.splitAtPlayhead() }) }
         MenuSeparator {}
         MenuItem {

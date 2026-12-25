@@ -55,6 +55,7 @@ ApplicationWindow {
         else if (showDialog === "stream") streamDialog.open()
         else if (showDialog === "shorts") shortsDialog.open()
         else if (showDialog === "capture") captureDialog.open()
+        else if (showDialog === "sticker") stickerDialog.open()
     }
     // Aus dem DJ-Bereich: Track im Musik-Editor öffnen
     Connections {
@@ -166,6 +167,8 @@ ApplicationWindow {
     Shortcut { sequences: [StandardKey.Copy]; enabled: studioActive; onActivated: app.copySelected() }
     Shortcut { sequences: [StandardKey.Paste]; enabled: studioActive && app.canPaste; onActivated: app.pasteAtPlayhead() }
     Shortcut { sequences: [StandardKey.Cut]; enabled: studioActive; onActivated: app.cutSelected() }
+    Shortcut { sequence: "Ctrl+G"; enabled: studioActive; onActivated: app.groupSelected() }
+    Shortcut { sequence: "Ctrl+Shift+G"; enabled: studioActive; onActivated: app.ungroupSelected() }
     Shortcut { sequence: "Ctrl+D"; enabled: studioActive; onActivated: app.duplicateSelected() }
     Shortcut { sequence: "Ctrl+,"; onActivated: generalSettings.open() }
     Shortcut { sequence: "Ctrl+Shift+,"; enabled: !window.djMode; onActivated: settingsDialog.open() }
@@ -433,6 +436,43 @@ ApplicationWindow {
                 wrapMode: Text.WordWrap
                 color: Theme.dim
                 text: qsTr("Zum Beenden LXStudio wieder öffnen und „Stopp“ drücken. Bildschirm, Webcam und Ton landen auf eigenen Spuren am Abspielkopf, die Webcam klein unten rechts. Der Ton des Computers (Spiel, Musik) wird nicht mit aufgenommen.")
+            }
+        }
+    }
+
+    // Sticker und Emojis
+    Dialog {
+        id: stickerDialog
+        title: qsTr("Sticker und Emojis")
+        modal: true
+        anchors.centerIn: parent
+        width: 560
+        footer: DialogButtonBox { Button { text: qsTr("Schließen"); DialogButtonBox.buttonRole: DialogButtonBox.RejectRole } }
+        contentItem: ColumnLayout {
+            spacing: 10
+            RowLayout {
+                Label { text: qsTr("Bewegung") }
+                ComboBox { id: stickAnim; Layout.fillWidth: true; currentIndex: 1
+                           model: [qsTr("Keine"), qsTr("Pop (aufspringen)"), qsTr("Wackeln"), qsTr("Pulsieren"), qsTr("Schweben"), qsTr("Drehen")] }
+            }
+            Flow {
+                Layout.fillWidth: true
+                spacing: 6
+                Repeater {
+                    model: app.stickers()
+                    Rectangle {
+                        required property string modelData
+                        width: 68; height: 68; radius: 8
+                        color: stMouse.containsMouse ? Theme.hover : Theme.panel2
+                        Image { anchors.centerIn: parent; width: 56; height: 56; source: app.stickerPreview(parent.modelData, 112); smooth: true }
+                        MouseArea { id: stMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                    onClicked: { app.addSticker(parent.modelData, stickAnim.currentIndex); stickerDialog.close() } }
+                    }
+                }
+            }
+            RowLayout {
+                TextField { id: emojiField; Layout.fillWidth: true; placeholderText: qsTr("Oder ein Emoji eintippen (Windows: Win + Punkt, Mac: Ctrl + Cmd + Leertaste)") }
+                Button { text: qsTr("Einfügen"); enabled: emojiField.text.trim() !== ""; onClicked: { app.addEmoji(emojiField.text, stickAnim.currentIndex); emojiField.text = ""; stickerDialog.close() } }
             }
         }
     }
@@ -1001,6 +1041,7 @@ ApplicationWindow {
             onDuckRequested: duckDialog.open()
             onShortsRequested: shortsDialog.open()
             onCaptureRequested: captureDialog.open()
+            onStickersRequested: stickerDialog.open()
             onOpenPage: function (p) { window.page = p }
         }
         ColorPage {}

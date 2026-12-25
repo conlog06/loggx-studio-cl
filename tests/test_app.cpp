@@ -694,6 +694,23 @@ int main(int argc, char** argv) {
             AppController q;
             q.newSampleProject();
             CHECK(std::abs(q.duration() - 16.0) < 0.01 && !q.dirty() && q.project().tracks.size() >= 5);
+            // Sticker, Mehrfachauswahl, Gruppe
+            q.seek(1.0);
+            CHECK(q.stickers().size() >= 20 && q.addSticker("herz", 1));
+            for (const QString& s : q.stickers()) CHECK(q.stickerPreview(s, 32).size() > 200);
+            const QString heart = q.selectedClipId();
+            QString other;
+            for (const auto& t : q.project().tracks)
+                for (const auto& c : t.clips)
+                    if (c.kind == loggx::ClipKind::Title && c.title.sticker.empty() && other.isEmpty()) other = QString::fromStdString(c.id);
+            q.toggleSelected(other);
+            CHECK(q.selectionCount() == 2 && q.groupSelected() && q.clip().value("isGroup").toBool());
+            CHECK(q.ungroupSelected() && q.selectionCount() == 2);
+            q.undo();
+            q.undo();
+            CHECK(q.project().findClip(heart.toStdString()));
+            q.setSelectedClipId(heart);
+            q.deleteSelected();
             const QString o1 = dir.filePath("q1.mp4"), sampleFile = dir.filePath("bsp.loggx");
             CHECK(q.saveProjectAs(QUrl::fromLocalFile(sampleFile)));
             // kurzes Projekt, damit der Test schnell bleibt

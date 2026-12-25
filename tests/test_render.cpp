@@ -423,6 +423,30 @@ void testMotion(const fs::path& dir) {
     std::printf("Zwischenbild: Fehler %.2f, Überblendung %.2f\n", eFlow / cnt, eBlend / cnt);
     CHECK(eFlow < eBlend * 0.25);
 
+    // Zusammengefasster Clip: Bild und Ton wie vorher
+    {
+        auto g = std::make_shared<Project>(*p);
+        g->findClip(id)->scale = 0.6;   // Rand bleibt frei
+        std::vector<std::uint8_t> b1, b2;
+        std::vector<float> s1(4800 * 2), s2(4800 * 2);
+        Compositor cc;
+        cc.setProject(g);
+        cc.render(1'010'000, W, H, b1);
+        AudioMixer am;
+        am.setProject(g);
+        for (int k = 0; k < 4; ++k) am.render(k * 4800, s1.data(), 4800);
+        auto g2 = std::make_shared<Project>(*g);
+        CHECK(!g2->groupClips({id}, "G").empty());
+        cc.setProject(g2);
+        cc.render(1'010'000, W, H, b2);
+        am.setProject(g2);
+        for (int k = 0; k < 4; ++k) am.render(k * 4800, s2.data(), 4800);
+        double diff = 0, sd = 0, se = 0;
+        for (std::size_t k = 0; k < b1.size(); ++k) diff += std::abs(b1[k] - b2[k]);
+        for (std::size_t k = 0; k < s1.size(); ++k) sd += std::abs(s1[k] - s2[k]), se += std::abs(s1[k]);
+        std::printf("Gruppe: Bildunterschied %.3f, Tonunterschied %.4f von %.1f\n", diff / static_cast<double>(b1.size()), sd, se);
+        CHECK(diff / static_cast<double>(b1.size()) < 0.6 && se > 10 && sd < se * 0.01);
+    }
     // Tempo-Rampe: Quellbereich bleibt, Umkehrung passt, Ton läuft durch
     const TimeUs before = p->findClip(id)->sourceEnd();
     CHECK(p->setSpeedRamp(id, 1, 0.25));

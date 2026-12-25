@@ -59,6 +59,7 @@ class AppController : public QObject {
     Q_PROPERTY(QString marketError READ marketError NOTIFY marketChanged)
     Q_PROPERTY(QString marketBusy READ marketBusy NOTIFY marketChanged)   // id des gerade geladenen Pakets
     Q_PROPERTY(QVariantList tracks READ tracks NOTIFY projectChanged)
+    Q_PROPERTY(int selectionCount READ selectionCount NOTIFY selectionChanged)
     Q_PROPERTY(QString selectedClipId READ selectedClipId WRITE setSelectedClipId NOTIFY selectionChanged)
     Q_PROPERTY(QVariantMap clip READ clip NOTIFY clipChanged)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY undoChanged)
@@ -178,6 +179,9 @@ public:
     QVariantList tracks() const;
     QString selectedClipId() const { return m_selected; }
     void setSelectedClipId(const QString& id);
+    // Mehrfachauswahl (Strg+Klick) – die Hauptauswahl gehört dazu
+    QStringList selection() const;
+    void toggleSelected(const QString& id);
     QVariantMap clip() const;
     bool canUndo() const { return m_undo.canUndo(); }
     bool canRedo() const { return m_undo.canRedo(); }
@@ -323,6 +327,15 @@ public:
     double workProgress() const { return m_workProgress; }
     QString workLabel() const { return m_workLabel; }
     Q_INVOKABLE bool analyzeSelected();                 // Tempo + Tonart der Quelle
+    int selectionCount() const { return static_cast<int>(selection().size()); }
+    Q_INVOKABLE bool groupSelected();
+    Q_INVOKABLE bool ungroupSelected();
+    // Sticker und Emojis: Bewegung 0 keine, 1 Pop, 2 Wackeln, 3 Pulsieren, 4 Schweben, 5 Drehen
+    Q_INVOKABLE QStringList stickers() const;
+    Q_INVOKABLE QString stickerPreview(const QString& name, int size) const;   // PNG als data:-Adresse
+    Q_INVOKABLE bool addSticker(const QString& name, int animation);
+    Q_INVOKABLE bool addEmoji(const QString& text, int animation);
+    Q_INVOKABLE bool animateSelected(int animation);
     // Bewegung: Stabilisieren (0 leicht, 1 normal, 2 stark, −1 aus), Tempo-Rampe, Zwischenbilder
     Q_INVOKABLE bool stabilizeSelected(int strength);
     Q_INVOKABLE bool setSpeedRamp(int shape, double slow);
@@ -628,6 +641,7 @@ private:
     QString m_filePath;
     bool m_dirty = false;
     QString m_selected;
+    QStringList m_extraSelected;
     bool cutTextRanges(const std::vector<loggx::TimeRange>& ranges, const QString& what);
     QVariantList m_highlights;
     QString m_masteringReference;

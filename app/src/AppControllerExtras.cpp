@@ -1,11 +1,15 @@
 // AppController: Beispielprojekt, Einführung, Export-Warteschlange
+#include <QBuffer>
 #include <QDir>
+#include <QImage>
+#include <QPainter>
 #include <QFileInfo>
 #include <QSettings>
 #include <algorithm>
 #include <cmath>
 
 #include "AppController.h"
+#include "Stickers.h"
 #include "Workers.h"
 
 using namespace loggx;
@@ -268,6 +272,149 @@ void AppController::setSmoothSlow(bool on) {
         Clip* c = p.findClip(str(m_selected));
         if (!c || c->kind != ClipKind::Media || c->smoothSlow == on) return false;
         c->smoothSlow = on;
+        return true;
+    });
+}
+
+// ------------------------------------------------------------ Gruppen
+
+QStringList AppController::selection() const {
+    QStringList out;
+    if (!m_selected.isEmpty()) out << m_selected;
+    for (const QString& id : m_extraSelected)
+        if (!out.contains(id) && m_project.findClip(str(id))) out << id;
+    return out;
+}
+
+void AppController::toggleSelected(const QString& id) {
+    if (id == m_selected) {   // Hauptauswahl abwählen: nächster rückt nach
+        const QStringList rest = m_extraSelected;
+        m_selected = rest.isEmpty() ? QString() : rest.first();
+        m_extraSelected = rest.mid(1);
+    } else if (m_extraSelected.contains(id)) {
+        m_extraSelected.removeAll(id);
+    } else if (m_selected.isEmpty()) {
+        m_selected = id;
+    } else {
+        m_extraSelected << id;
+    }
+    emit selectionChanged();
+    emit clipChanged();
+}
+
+bool AppController::groupSelected() {
+    const QStringList ids = selection();
+    if (ids.size() < 2) {
+        setStatus(tr("Mindestens zwei Clips wählen (Strg+Klick)"));
+        return false;
+    }
+    std::vector<std::string> list;
+    for (const QString& i : ids) list.push_back(str(i));
+    std::string made;
+    if (!apply([&](Project& p) {
+            made = p.groupClips(list, str(tr("Gruppe %1").arg(p.compounds.size() + 1)));
+            return !made.empty();
+        }))
+        return false;
+    setSelectedClipId(qstr(made));
+    setStatus(tr("%1 Clips zusammengefasst – Rechtsklick → Auflösen macht es rückgängig").arg(ids.size()));
+    return true;
+}
+
+bool AppController::ungroupSelected() {
+    std::vector<std::string> ids;
+    const std::string id = str(m_selected);
+    if (id.empty() || !apply([&](Project& p) {
+            ids = p.ungroupClip(id);
+            return !ids.empty();
+        }))
+        return false;
+    setSelectedClipId(qstr(ids.front()));
+    for (std::size_t i = 1; i < ids.size(); ++i) m_extraSelected << qstr(ids[i]);
+    emit selectionChanged();
+    setStatus(tr("Gruppe aufgelöst (%1 Clips). Effekte auf der Gruppe selbst sind weg.").arg(ids.size()));
+    return true;
+}
+
+// ------------------------------------------------------------ Sticker
+
+QStringList AppController::stickers() const { return stickerNames(); }
+
+QString AppController::stickerPreview(const QString& name, int size) const {
+    QImage img(size, size, QImage::Format_ARGB32_Premultiplied);
+    img.fill(Qt::transparent);
+    QPainter p(&img);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.translate(size / 2.0, size / 2.0);
+    p.scale(size * 0.44, size * 0.44);
+    drawSticker(p, name);
+    p.end();
+    QByteArray png;
+    QBuffer buf(&png);
+    buf.open(QIODevice::WriteOnly);
+    img.save(&buf, "PNG");
+    return QStringLiteral("data:image/png;base64,") + QString::fromLatin1(png.toBase64());
+}
+
+namespace {
+void animate(Clip& c, int kind) {
+    for (const char* k : {"scale", "rotation", "y"}) c.keys.erase(k);
+    const TimeUs d = c.duration, in = std::min<TimeUs>(350'000, d / 3);
+    const double s = c.scale, r = c.rotation, y = c.y;
+    c.fadeIn = c.fadeOut = kind == 0 || kind == 4 ? std::min<TimeUs>(200'000, d / 4) : 0;
+    auto cycle = [&](const char* param, double base, double amp, TimeUs period) {
+        auto& k = c.keys[param];
+        int phase = 0;
+        for (TimeUs t = 0; t < d; t += period / 4, ++phase) k.push_back({t, base + amp * (phase % 4 == 1 ? 1 : phase % 4 == 3 ? -1 : 0)});
+    };
+    const TimeUs out = std::min<TimeUs>(180'000, d / 5);
+    switch (kind) {
+        case 1:   // Pop: aufspringen, kurz drüber, am Ende weg
+            c.keys["scale"] = {{0, 0.02}, {in * 6 / 10, s * 1.18}, {in, s}, {d - out, s}, {d, 0.02}};
+            break;
+        case 2: cycle("rotation", r, 9, 400'000); break;
+        case 3: cycle("scale", s, s * 0.10, 700'000); break;
+        case 4: cycle("y", y, 0.018, 2'000'000); break;
+        case 5: c.keys["rotation"] = {{0, r}, {d, r + 360.0 * std::max(1.0, std::round(static_cast<double>(d) / 2e6))}}; break;
+        default: break;
+    }
+}
+}  // namespace
+
+bool AppController::addSticker(const QString& name, int animation) {
+    if (!stickerNames().contains(name) || !addTitle()) return false;
+    const std::string id = str(m_selected);
+    Clip* c = m_project.findClip(id);
+    c->title.sticker = str(name);
+    c->title.text = str(name);
+    c->title.size = 0.4;
+    c->duration = std::min<TimeUs>(c->duration, 3 * kSecond);
+    animate(*c, animation);
+    publish();
+    setStatus(tr("Sticker eingefügt – Größe und Position rechts einstellen"));
+    return true;
+}
+
+bool AppController::addEmoji(const QString& text, int animation) {
+    if (text.trimmed().isEmpty() || !addTitle()) return false;
+    Clip* c = m_project.findClip(str(m_selected));
+    c->title.text = str(text.trimmed());
+    c->title.size = 0.3;
+    c->title.bold = false;     // farbige Emojis: ohne Fettung, Kontur und Schatten
+    c->title.shadow = false;
+    c->title.outline = 0;
+    c->duration = std::min<TimeUs>(c->duration, 3 * kSecond);
+    animate(*c, animation);
+    publish();
+    return true;
+}
+
+bool AppController::animateSelected(int animation) {
+    const std::string id = str(m_selected);
+    return apply([&](Project& p) {
+        Clip* c = p.findClip(id);
+        if (!c) return false;
+        animate(*c, animation);
         return true;
     });
 }

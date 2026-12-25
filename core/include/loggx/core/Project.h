@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -19,7 +20,8 @@ inline constexpr TimeUs kTitleDuration = 4 * kSecond;
 
 // Instrument-Spuren spielen MIDI-Clips mit einem eingebauten Klangerzeuger.
 enum class TrackKind { Video, Audio, Instrument };
-enum class ClipKind { Media, Title, Midi };
+// Compound: zusammengefasste Clips (eigenes kleines Projekt, assetId = Compound::id)
+enum class ClipKind { Media, Title, Midi, Compound };
 enum class MaskShape { None, Rectangle, Ellipse };
 enum class InstrumentType { Piano, ElectricPiano, Synth, Bass, Pad, Strings, Drums };
 // Videoprojekt (alle Arbeitsbereiche) oder reines Musikprojekt.
@@ -105,6 +107,7 @@ struct Effects {
 
 struct Title {
     std::string text = "Titel";
+    std::string sticker;        // gezeichneter Sticker statt Text (Name), sonst leer
     std::string font;           // leer = Standardschrift
     double size = 0.09;         // Schriftgröße als Anteil der Bildhöhe
     std::uint32_t color = 0xFFFFFFFF;   // 0xAARRGGBB
@@ -261,6 +264,12 @@ struct TextWord {
     bool paragraph = false;      // beginnt einen neuen Absatz
 };
 
+struct Project;
+struct Compound {
+    std::string id;
+    std::shared_ptr<const Project> project;   // unveränderlich (Kopien teilen es sich)
+};
+
 struct Project {
     std::string name = "Unbenannt";
     int width = 1920;
@@ -280,6 +289,7 @@ struct Project {
     std::vector<MediaAsset> assets;
     std::vector<Track> tracks;   // Reihenfolge = Anzeige von oben nach unten
     std::vector<MulticamGroup> multicams;
+    std::vector<Compound> compounds;
     std::uint64_t nextId = 1;
 
     // Standardprojekt: zwei Video-, zwei Audiospuren und eine Instrumentspur.
@@ -333,6 +343,11 @@ struct Project {
     // Faktor. Der gezeigte Quellbereich bleibt, die Länge ändert sich.
     bool setSpeedRamp(const std::string& clipId, int shape, double slow);
     bool removeClip(const std::string& clipId, bool ripple = false);
+    // Clips zu einem zusammenfassen (Bild, Titel, Ton, Noten) bzw. wieder auflösen.
+    // Rückgabe: id des neuen Clips bzw. ids der wiederhergestellten Clips.
+    std::string groupClips(const std::vector<std::string>& clipIds, const std::string& name);
+    std::vector<std::string> ungroupClip(const std::string& clipId);
+    const Project* compoundOf(const Clip& c) const;
     bool removeAsset(const std::string& assetId);   // nur wenn unbenutzt
     // Ganzen Song ins neue Tempo bringen: MIDI wird umgerechnet, Audio per
     // Time-Stretch angepasst, Clips rücken mit. Videospuren bleiben, wie sie

@@ -176,6 +176,7 @@ RenderResult renderStems(const Project& project, const std::string& folder,
         bool sound = false;
         for (const Clip& c : t.clips) {
             if (c.kind == ClipKind::Midi && !c.notes.empty()) sound = true;
+            if (c.kind == ClipKind::Compound) sound = true;
             if (c.kind == ClipKind::Media)
                 if (const MediaAsset* a = project.findAsset(c.assetId); a && a->hasAudio) sound = true;
         }

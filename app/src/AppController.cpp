@@ -812,8 +812,9 @@ bool AppController::removeNote(const QString& clipId, int index) {
 }
 
 void AppController::setSelectedClipId(const QString& id) {
-    if (id == m_selected) return;
+    if (id == m_selected && m_extraSelected.isEmpty()) return;
     m_selected = id;
+    m_extraSelected.clear();
     emit selectionChanged();
     emit clipChanged();
 }
@@ -827,6 +828,8 @@ QVariantMap AppController::clip() const {
     const TimeUs t = std::clamp(m_position, c->start, c->end());
     QString name = asset ? qstr(asset->name) : QString();
     if (c->kind == ClipKind::Title) name = tr("Titel: %1").arg(qstr(c->title.text).section(QLatin1Char('\n'), 0, 0));
+    if (c->kind == ClipKind::Title && !c->title.sticker.empty()) name = tr("Sticker: %1").arg(qstr(c->title.sticker));
+    if (c->kind == ClipKind::Compound) name = tr("Gruppe: %1").arg(qstr(c->title.text));
     if (c->kind == ClipKind::Midi) name = tr("MIDI-Clip (%1 Noten)").arg(c->notes.size());
 
     m[QStringLiteral("id")] = qstr(c->id);
@@ -835,6 +838,8 @@ QVariantMap AppController::clip() const {
     m[QStringLiteral("isVideo")] = track->kind == TrackKind::Video;
     m[QStringLiteral("isTitle")] = c->kind == ClipKind::Title;
     m[QStringLiteral("isMidi")] = c->kind == ClipKind::Midi;
+    m[QStringLiteral("isGroup")] = c->kind == ClipKind::Compound;
+    m[QStringLiteral("isSticker")] = c->kind == ClipKind::Title && !c->title.sticker.empty();
     m[QStringLiteral("isMedia")] = c->kind == ClipKind::Media;
     m[QStringLiteral("hasAudio")] = (asset && asset->hasAudio) || c->kind == ClipKind::Midi;
     m[QStringLiteral("start")] = c->start / 1e6;

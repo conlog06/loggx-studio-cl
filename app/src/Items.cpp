@@ -270,7 +270,7 @@ void TimelineItem::mousePressEvent(QMouseEvent* event) {
         QString clipId;
         if (!header && pos.y() >= kRulerHeight) {
             clipId = hitTest(pos).clipId;
-            if (!clipId.isEmpty()) m_controller->setSelectedClipId(clipId);
+            if (!clipId.isEmpty() && !m_controller->selection().contains(clipId)) m_controller->setSelectedClipId(clipId);
         }
         const double seconds = header ? -1.0 : static_cast<double>(timeOf(pos.x())) / 1e6;
         emit contextMenuRequested(pos.x(), pos.y(), index, header, clipId, seconds);
@@ -291,6 +291,10 @@ void TimelineItem::mousePressEvent(QMouseEvent* event) {
     }
 
     const Hit hit = hitTest(pos);
+    if ((event->modifiers() & Qt::ControlModifier) && !hit.clipId.isEmpty()) {   // Mehrfachauswahl
+        m_controller->toggleSelected(hit.clipId);
+        return;
+    }
     m_controller->setSelectedClipId(hit.clipId);
     if (hit.clipId.isEmpty()) {
         // Klick ins Leere setzt den Abspielkopf.
@@ -492,7 +496,9 @@ void TimelineItem::paintClipContent(QPainter* p, const Track& track, const Clip&
         const MediaAsset* asset = project.findAsset(c.assetId);
         label = asset ? toQ(asset->name) : QStringLiteral("?");
     } else if (c.kind == ClipKind::Title) {
-        label = QStringLiteral("T  ") + toQ(c.title.text).section(QLatin1Char('\n'), 0, 0);
+        label = c.title.sticker.empty() ? QStringLiteral("T  ") + toQ(c.title.text).section(QLatin1Char('\n'), 0, 0) : QStringLiteral("★  ") + toQ(c.title.sticker);
+    } else if (c.kind == ClipKind::Compound) {
+        label = QStringLiteral("▣  ") + toQ(c.title.text);
     } else {
         label = QStringLiteral("MIDI · %1").arg(c.notes.size());
     }
@@ -584,7 +590,7 @@ void TimelineItem::paint(QPainter* p) {
     }
 
     // Clips
-    const QString selected = m_controller->selectedClipId();
+    const QStringList selected = m_controller->selection();
     for (std::size_t i = 0; i < project.tracks.size(); ++i) {
         const Track& track = project.tracks[i];
         const double y = yOfTrack(static_cast<int>(i)) + 4;
@@ -593,8 +599,9 @@ void TimelineItem::paint(QPainter* p) {
             const double x0 = xOf(c.start), x1 = xOf(c.end());
             if (x1 < kHeaderWidth || x0 > w) continue;
             const QRectF rect(x0, y, std::max(2.0, x1 - x0 - 1), kTrackHeight - 9);
-            const bool isSelected = toQ(c.id) == selected;
+            const bool isSelected = selected.contains(toQ(c.id));
             QColor fill = c.kind == ClipKind::Title ? kTitleClip
+                          : c.kind == ClipKind::Compound ? QColor(0x2f, 0x9e, 0x8f)
                           : c.kind == ClipKind::Midi ? kMidiClip
                           : trackColor(track.kind);
             if (track.muted) fill = fill.darker(220);

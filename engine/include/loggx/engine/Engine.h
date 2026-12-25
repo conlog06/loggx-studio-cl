@@ -88,6 +88,9 @@ public:
     void setTitleRasterizer(TitleRasterizer rasterizer) { m_titles = std::move(rasterizer); }
     // Vorschau: Proxy-Dateien statt Originale lesen (Export nie)
     void setUseProxies(bool on) { m_useProxies = on; }
+    // Freier Hintergrund statt Schwarz (für zusammengefasste Clips): Ergebnis mit
+    // geraden Farben und Alpha, immer auf der CPU
+    void setTransparent(bool on) { m_transparent = on; }
     // Schreibt w*h*4 Bytes, deckend, schwarzer Hintergrund.
     void render(TimeUs t, int w, int h, std::vector<std::uint8_t>& rgba);
 
@@ -110,11 +113,13 @@ public:
     // Rechnet dieser Compositor gerade auf der Grafikkarte? (Name des Backends oder leer)
     std::string gpuName() const { return m_gpu && !m_gpuBroken ? m_gpu->name() : std::string(); }
 private:
+    static void unpremultiply(std::vector<std::uint8_t>& px);
     void mixTransition(TransitionType type, double p, int w, int h);
 
     std::shared_ptr<const Project> m_project;
     std::map<std::string, std::unique_ptr<Source>> m_sources;   // nach Clip-id
-    bool m_useProxies = false;
+    bool m_useProxies = false, m_transparent = false;
+    std::map<std::string, std::unique_ptr<Compositor>> m_nested;   // je zusammengefasstem Clip
     std::map<std::string, TitleCache> m_titleCache;             // nach Clip-id
     std::map<std::string, std::shared_ptr<Lut3D>> m_luts;       // nach Pfad
     TitleRasterizer m_titles;
@@ -261,6 +266,11 @@ private:
     std::map<std::string, std::unique_ptr<Source>> m_sources;
     std::map<std::string, std::unique_ptr<TrackState>> m_trackStates;
     std::vector<float> m_scratch, m_trackBuf;
+    struct Nested {
+        std::shared_ptr<const Project> project;
+        std::unique_ptr<AudioMixer> mixer;
+    };
+    std::map<std::string, Nested> m_nested;   // Ton zusammengefasster Clips
     std::int64_t m_expectedPosition = -1;
     float m_limiterGain = 1.0f;
     MeterLevels m_levels;

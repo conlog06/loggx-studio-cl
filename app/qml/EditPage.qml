@@ -14,6 +14,7 @@ Item {
     signal duckRequested()
     signal shortsRequested()
     signal captureRequested()
+    signal stickersRequested()
     property int leftTab: 0   // 0 Medien, 1 Text
     signal openPage(int page)
 
@@ -228,6 +229,12 @@ Item {
                             onClicked: app.capturing ? app.stopCapture() : editRoot.captureRequested()
                             ToolTip.visible: hovered
                             ToolTip.text: qsTr("Bildschirm, Webcam und Mikrofon direkt auf die Timeline aufnehmen")
+                        }
+                        Button {
+                            text: qsTr("Sticker")
+                            icon.name: "sparkles"
+                            flat: true
+                            onClicked: editRoot.stickersRequested()
                         }
                         Button {
                             text: qsTr("Shorts")

@@ -234,7 +234,35 @@ void AudioMixer::syncPlugins(const Project& project) {
 
 void AudioMixer::setProject(std::shared_ptr<const Project> project) {
     if (project) syncPlugins(*project);
+    // Zusammengefasste Clips: je einer ein eigener kleiner Mischer (vor der Audio-Sperre anlegen)
+    std::map<std::string, Nested> nested;
+    if (project)
+        for (const Track& t : project->tracks)
+            for (const Clip& c : t.clips) {
+                if (c.kind != ClipKind::Compound) continue;
+                for (const Compound& k : project->compounds) {
+                    if (k.id != c.assetId || !k.project) continue;
+                    Nested n;
+                    {
+                        std::lock_guard<std::mutex> lock(m_mutex);
+                        if (auto old = m_nested.find(c.id); old != m_nested.end() && old->second.project == k.project && project->sampleRate == k.project->sampleRate) n = std::move(old->second);
+                    }
+                    if (!n.mixer) {
+                        n.project = k.project;
+                        n.mixer = std::make_unique<AudioMixer>();
+                        auto p = k.project;
+                        if (p->sampleRate != project->sampleRate) {
+                            auto copy = std::make_shared<Project>(*p);
+                            copy->sampleRate = project->sampleRate;
+                            p = copy;
+                        }
+                        n.mixer->setProject(p);
+                    }
+                    nested[c.id] = std::move(n);
+                }
+            }
     std::lock_guard<std::mutex> lock(m_mutex);
+    m_nested = std::move(nested);
     m_project = std::move(project);
     {
         std::lock_guard plock(m_pluginMutex);
@@ -462,14 +490,26 @@ void AudioMixer::render(std::int64_t position, float* interleaved, std::size_t f
                 continue;
             }
 
-            if (clip.kind != ClipKind::Media) continue;
+            if (clip.kind != ClipKind::Media && clip.kind != ClipKind::Compound) continue;
             const TransitionRamps ramps = rampsFor(project, track, clip);
             const std::int64_t a = std::max(position, ramps.from * rate / kSecond);
             const std::int64_t b = std::min(blockEnd, ramps.to * rate / kSecond);
             if (a >= b) continue;
-            const MediaAsset* asset = project.findAsset(clip.assetId);
-            if (!asset || !asset->hasAudio) continue;
+            const std::size_t count = static_cast<std::size_t>(b - a);
+            AudioMixer* inner = nullptr;
+            if (clip.kind == ClipKind::Compound) {
+                const auto it = m_nested.find(clip.id);
+                if (it == m_nested.end() || !it->second.mixer) continue;
+                inner = it->second.mixer.get();
+            }
+            const MediaAsset* asset = inner ? nullptr : project.findAsset(clip.assetId);
+            if (!inner && (!asset || !asset->hasAudio)) continue;
 
+            if (inner) {
+                m_scratch.assign(count * 2, 0.0f);
+                const std::int64_t from = clip.in * rate / kSecond + (a - clipStart);
+                if (from >= 0) inner->render(from, m_scratch.data(), count);
+            } else {
             auto& source = m_sources[clip.id];
             if (!source) {
                 source = std::make_unique<Source>();
@@ -479,9 +519,10 @@ void AudioMixer::render(std::int64_t position, float* interleaved, std::size_t f
             }
             if (source->failed) continue;
 
-            const std::size_t n = static_cast<std::size_t>(b - a);
-            m_scratch.resize(n * 2);
-            source->fetch(clip, a - clipStart, m_scratch.data(), n);
+            m_scratch.resize(count * 2);
+            source->fetch(clip, a - clipStart, m_scratch.data(), count);
+            }
+            const std::size_t n = count;
             applyClipGain(clip, a, rate, m_scratch.data(), n);
             if (ramps.inB > ramps.inA || ramps.outB > ramps.outA)
                 for (std::size_t i = 0; i < n; ++i) {
