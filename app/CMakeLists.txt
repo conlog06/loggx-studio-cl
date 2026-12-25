@@ -16,6 +16,7 @@ qt_add_executable(loggx-studio
   src/AppControllerText.cpp
   src/AppControllerExtras.cpp
   src/AppControllerCapture.cpp
+  src/AppControllerCreative.cpp src/Speech.cpp src/Speech.h
   src/VideoRecorder.cpp src/VideoRecorder.h
   src/CrashReport.cpp src/CrashReport.h
   src/LiveStreamer.cpp src/LiveStreamer.h
@@ -86,6 +87,8 @@ qt_add_resources(loggx-studio "qml"
     qml/LoggXStyle/ToolTip.qml
     qml/LoggXStyle/qmldir
 )
+# KI-Modell zum Hochskalieren (Real-ESRGAN, BSD-3) steckt im Programm
+qt_add_resources(loggx-studio "models" PREFIX "/models" BASE resources/models FILES resources/models/realesr-general-x4v3.onnx resources/models/LICENSE-Real-ESRGAN.txt)
 qt_add_resources(loggx-studio "icons"
   PREFIX "/"
   FILES resources/loggx-256.png
@@ -147,6 +150,9 @@ if(APPLE)
   target_sources(loggx-studio PRIVATE resources/loggx.icns)
   set_source_files_properties(resources/loggx.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 endif()
+if(WIN32)   # Sprachausgabe (Windows.Media.SpeechSynthesis)
+  target_link_libraries(loggx-studio PRIVATE windowsapp)
+endif()
 set(LOGGX_BUILD_NUMBER "0" CACHE STRING "Build-Nummer (CI), für Updates")
 target_compile_definitions(loggx-studio PRIVATE LOGGX_VERSION="${PROJECT_VERSION}" LOGGX_BUILD=${LOGGX_BUILD_NUMBER})
 
@@ -164,6 +170,7 @@ if(LOGGX_BUILD_TESTS)
     src/AppControllerText.cpp
     src/AppControllerExtras.cpp
     src/AppControllerCapture.cpp
+    src/AppControllerCreative.cpp src/Speech.cpp src/Speech.h
     src/VideoRecorder.cpp src/VideoRecorder.h
     src/CrashReport.cpp src/CrashReport.h
     src/LiveStreamer.cpp src/LiveStreamer.h
@@ -178,6 +185,10 @@ if(LOGGX_BUILD_TESTS)
     src/MidiInput.cpp src/MidiInput.h)
   target_include_directories(test_app PRIVATE src ../tests)
   target_link_libraries(test_app PRIVATE loggx_engine loggx_rtmidi Qt6::Core Qt6::Gui Qt6::Multimedia Qt6::Network)
+  if(WIN32)
+    target_link_libraries(test_app PRIVATE windowsapp)
+  endif()
+  qt_add_resources(test_app "models" PREFIX "/models" BASE resources/models FILES resources/models/realesr-general-x4v3.onnx resources/models/LICENSE-Real-ESRGAN.txt)
   target_compile_definitions(test_app PRIVATE LOGGX_TEST_PLUGDIR="${CMAKE_BINARY_DIR}/testplugins")
   add_dependencies(test_app lx_test_clap lx_test_vst3)
   add_test(NAME app COMMAND test_app)

@@ -15,6 +15,7 @@ Item {
     signal shortsRequested()
     signal captureRequested()
     signal stickersRequested()
+    signal speechRequested()
     property int leftTab: 0   // 0 Medien, 1 Text
     signal openPage(int page)
 
@@ -229,6 +230,12 @@ Item {
                             onClicked: app.capturing ? app.stopCapture() : editRoot.captureRequested()
                             ToolTip.visible: hovered
                             ToolTip.text: qsTr("Bildschirm, Webcam und Mikrofon direkt auf die Timeline aufnehmen")
+                        }
+                        Button {
+                            text: qsTr("Vorlesen")
+                            icon.name: "mic"
+                            flat: true
+                            onClicked: editRoot.speechRequested()
                         }
                         Button {
                             text: qsTr("Sticker")

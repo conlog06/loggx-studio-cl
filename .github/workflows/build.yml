@@ -121,6 +121,7 @@ jobs:
           APP="build/app/LoggX Studio.app"
           mkdir -p "$APP/Contents/Frameworks"
           cp -a $HOME/onnxruntime-osx-universal2-${ORT_VERSION}/lib/libonnxruntime*.dylib "$APP/Contents/Frameworks/"
+          cp app/resources/models/LICENSE-Real-ESRGAN.txt "$APP/Contents/Resources/"
           "$(brew --prefix qt)/bin/macdeployqt" "$APP" -qmldir=app/qml -always-overwrite -libpath="$(brew --prefix)/lib" -libpath="$(brew --prefix)/Frameworks"
           # Fremde Pfade (Homebrew, Build-Rechner) auf das Bundle umbiegen: Abhängigkeiten
           # und eigene Namen als @rpath/…, fremde Suchpfade entfernen

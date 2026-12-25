@@ -694,6 +694,122 @@ int main(int argc, char** argv) {
             AppController q;
             q.newSampleProject();
             CHECK(std::abs(q.duration() - 16.0) < 0.01 && !q.dirty() && q.project().tracks.size() >= 5);
+            // Akkorde einfügen (neuer Clip), Arpeggio, Tonart
+            {
+                q.seek(0.0);
+                q.setSelectedClipId(QString());
+                const QVariantMap set{{"root", 9}, {"minor", true}, {"progression", 5}, {"beats", 4.0}, {"style", 0}, {"bass", false}};
+                CHECK(q.chordPreview(set) == QString::fromUtf8("Am \u2013 F \u2013 C \u2013 G"));
+                CHECK(q.insertChords(set));
+                const loggx::Clip* mc = q.project().findClip(q.selectedClipId().toStdString());
+                CHECK(mc && mc->notes.size() == 12);
+                CHECK(q.arpeggiateSelected(4, 0.5, 2));
+                mc = q.project().findClip(q.selectedClipId().toStdString());
+                CHECK(mc && mc->notes.size() == 32);
+                CHECK(q.snapNotesToKey(1, false));
+                q.deleteSelected();
+            }
+            // Hochskalieren: Kantenbild klein rechnen, KI muss deutlich schärfere Kanten liefern als einfaches Vergrößern
+            {
+                const int W = 256, H = 192;
+                auto pattern = [](double x, double y) {
+                    const double r = std::hypot(x - 128, y - 96);
+                    return r < 60 ? (static_cast<int>(r / 12) % 2 ? 230.0 : 30.0) : (x + 2 * y > 300 ? 200.0 : 90.0);
+                };
+                std::vector<std::uint8_t> full(W * H * 4), small(W / 4 * H / 4 * 4), fast, ai;
+                for (int y = 0; y < H; ++y)
+                    for (int x = 0; x < W; ++x) {
+                        for (int c = 0; c < 3; ++c) full[(y * W + x) * 4 + c] = static_cast<std::uint8_t>(pattern(x, y));
+                        full[(y * W + x) * 4 + 3] = 255;
+                    }
+                for (int y = 0; y < H / 4; ++y)
+                    for (int x = 0; x < W / 4; ++x)
+                        for (int c = 0; c < 4; ++c) {
+                            int sum = 0;
+                            for (int k = 0; k < 16; ++k) sum += full[((y * 4 + k / 4) * W + x * 4 + k % 4) * 4 + c];
+                            small[(y * W / 4 + x) * 4 + c] = static_cast<std::uint8_t>(sum / 16);
+                        }
+                auto err = [&](const std::vector<std::uint8_t>& a) {
+                    double s = 0;
+                    for (std::size_t i = 0; i < full.size(); ++i) s += std::abs(a[i] - full[i]);
+                    return s / static_cast<double>(full.size());
+                };
+                std::string why;
+                CHECK(loggx::upscaleImage(small, W / 4, H / 4, W, H, false, fast, &why) && fast.size() == full.size());
+                if (loggx::upscaleAiAvailable()) {
+                    CHECK(loggx::upscaleImage(small, W / 4, H / 4, W, H, true, ai, &why) && ai.size() == full.size());
+                    auto edges = [&](const std::vector<std::uint8_t>& a) {   // Sprünge über 60 Stufen von Pixel zu Pixel
+                        int n = 0;
+                        for (int y = 0; y < H; ++y)
+                            for (int x = 1; x < W; ++x) n += std::abs(a[(y * W + x) * 4] - a[(y * W + x - 1) * 4]) > 60;
+                        return n;
+                    };
+                    std::printf("Hochskalieren: Fehler schnell %.2f, KI %.2f; scharfe Kanten %d gegen %d (Original %d)\n", err(fast), err(ai), edges(fast), edges(ai), edges(full));
+                    CHECK(err(ai) < 10.0 && edges(ai) > 2 * edges(fast) && edges(ai) > edges(full) / 4);
+                    CHECK(loggx::upscaleImage(small, W / 4, H / 4, W / 2, H / 2, true, ai, &why) && ai.size() == full.size() / 4);
+                }
+            }
+            // Videoclip hochskalieren (schnell): gleicher Ausschnitt, doppelte Größe, Ton dabei
+            {
+                AppController u;
+                const QString src = dir.filePath("klein.mp4");
+                loggx::ExportSettings es;
+                es.path = src.toStdString();
+                es.width = 160;
+                es.height = 90;
+                es.fpsNum = 25;
+                loggx::Exporter ex;
+                CHECK(ex.open(es));
+                std::vector<std::uint8_t> px(160 * 90 * 4, 255);
+                const std::vector<float> tone(1920 * 2, 0.2f);
+                for (int f = 0; f < 50; ++f) {
+                    for (std::size_t i = 0; i < px.size(); i += 4) px[i] = static_cast<std::uint8_t>(f * 5);
+                    ex.writeVideoFrame(px.data());
+                    ex.writeAudio(tone.data(), 1920);
+                }
+                CHECK(ex.finish());
+                u.importMedia({QUrl::fromLocalFile(src)});
+                CHECK(waitFor([&] { return !u.project().assets.empty(); }, 10000));
+                CHECK(u.saveProjectAs(QUrl::fromLocalFile(dir.filePath("hoch.loggx"))));
+                CHECK(u.addAssetToTimeline(QString::fromStdString(u.project().assets.front().id)));
+                u.seek(1.0);
+                u.splitAtPlayhead();
+                QString second;
+                for (const auto& t : u.project().tracks)
+                    for (const auto& c : t.clips)
+                        if (t.kind == loggx::TrackKind::Video && c.in > 500'000) second = QString::fromStdString(c.id);
+                u.setSelectedClipId(second);
+                CHECK(!second.isEmpty() && u.upscaleSelected(2, false));
+                CHECK(waitFor([&] { return !u.working(); }, 60000));
+                const loggx::Clip* uc = u.project().findClip(second.toStdString());
+                const loggx::MediaAsset* ua = uc ? u.project().findAsset(uc->assetId) : nullptr;
+                CHECK(ua && ua->width == 320 && ua->height == 180 && ua->hasAudio && uc->in == 0);
+                if (ua) {
+                    std::printf("Hochskalieren: %s, %.2f s\n", qPrintable(u.status()), ua->duration / 1e6);
+                    CHECK(std::abs(ua->duration - 1'000'000) < 80'000);
+                    loggx::VideoReader vr;
+                    std::vector<std::uint8_t> f0;
+                    CHECK(vr.open(ua->path) && vr.frameAt(20'000, 320, 180, f0));
+                    CHECK(std::abs(f0[320 * 90 * 4 + 640] - 125) < 8);   // Bild 25 der Quelle
+                }
+            }
+            // Vorlesen mit einer Systemstimme (auf Rechnern ohne Stimme übersprungen)
+            {
+                const QVariantList voices = q.speechVoiceList();
+                std::printf("Stimmen: %d%s%s\n", static_cast<int>(voices.size()), voices.isEmpty() ? "" : ", erste: ", voices.isEmpty() ? "" : qPrintable(voices.first().toMap().value("name").toString()));
+                if (!voices.isEmpty()) {
+                    q.seek(0.0);
+                    CHECK(q.speakText(QString::fromUtf8("Hallo, das ist ein Test. Schöne Grüße!"), voices.first().toMap().value("id").toString(), 1.0));
+                    waitFor([&] { return !q.working(); }, 60000);
+                    const loggx::Clip* sp = q.project().findClip(q.selectedClipId().toStdString());
+                    const loggx::MediaAsset* sa = sp ? q.project().findAsset(sp->assetId) : nullptr;
+                    std::printf("Vorlesen: %s (%.2f s)\n", qPrintable(q.status()), sp ? sp->duration / 1e6 : 0.0);
+                    CHECK(sa && sa->hasAudio && sp->duration > 1'000'000 && sp->duration < 15'000'000);
+                    if (sa) QFile::remove(QString::fromStdString(sa->path));
+                    q.undo();   // samt Datei in der Medienliste
+                    CHECK(!q.project().findClip(q.selectedClipId().toStdString()) || q.selectedClipId().isEmpty());
+                }
+            }
             // Sticker, Mehrfachauswahl, Gruppe
             q.seek(1.0);
             CHECK(q.stickers().size() >= 20 && q.addSticker("herz", 1));
@@ -1425,7 +1541,7 @@ int main(int argc, char** argv) {
         // Controller: Pioneer DDJ-FLX4 (Nachrichten wie vom Gerät)
         {
             DjMidi midi(&dj);
-            midi.usePreset(true);
+            midi.usePreset(DjMidi::Model::Flx4);
             std::vector<std::vector<unsigned char>> sent;
             midi.setOutputHook([&](const std::vector<unsigned char>& m) { sent.push_back(m); });
             dj.setTempoRange(0, 8.0);
@@ -1508,13 +1624,51 @@ int main(int argc, char** argv) {
             midi.handle(0xB6, 0x64, 0x01);   // Shift + Browse: Zoom
             CHECK(dj.waveZoom() < z);
             // MIDI-Learn: beliebiger Controller
-            midi.usePreset(false);
+            midi.usePreset(DjMidi::Model::None);
             midi.learn(QStringLiteral("fader"), 1);
             midi.handle(0xB3, 0x07, 10);
             CHECK(midi.mappings().size() == 1 && midi.learning().isEmpty());
             midi.handle(0xB3, 0x07, 0);
             CHECK(dj.deckB().value("fader").toDouble() == 0.0);
             midi.clearMappings();
+            // DDJ-FLX6: andere Nummern, Decks 3/4 unbelegt, feineres Jog-Rad
+            midi.usePreset(DjMidi::Model::Flx6);
+            const double cross = dj.crossfader(), fader = dj.deckA().value("fader").toDouble();
+            midi.handle(0xB2, 0x13, 0x10);
+            midi.handle(0xB2, 0x33, 0x00);   // Kanalzug 3: nichts
+            CHECK(dj.crossfader() == cross && dj.deckA().value("fader").toDouble() == fader);
+            const bool fx = dj.fxOn();
+            midi.handle(0x94, 0x48, 0x7F);   // zweite Beat-FX-Taste
+            CHECK(dj.fxOn() != fx);
+            midi.handle(0x94, 0x48, 0x00);
+            CHECK(dj.fxOn() != fx);
+            midi.handle(0x94, 0x1D, 0x7F);   // FX auf Kanal 2
+            CHECK(dj.fxTarget() == 1);
+            const double beats = dj.fxBeats();
+            midi.handle(0x94, 0x06, 0x7F);
+            CHECK(dj.fxBeats() < beats);
+            dj.setFxOn(fx);
+            midi.handle(0x90, 0x3D, 0x7F);   // MEMORY: Hot Cue A
+            CHECK(dj.deckA().value("hot").toList().at(0).toDouble() >= 0);
+            auto cues = [&] {
+                int n = 0;
+                for (const QVariant& v : dj.deckA().value("hot").toList()) n += v.toDouble() >= 0;
+                return n;
+            };
+            const int cuesBefore = cues();
+            midi.handle(0x90, 0x3E, 0x7F);   // Shift + MEMORY: letzten löschen
+            CHECK(cues() == cuesBefore - 1);
+            const bool quant = dj.quantize();
+            midi.handle(0x90, 0x5D, 0x7F);
+            CHECK(dj.quantize() != quant);
+            dj.setQuantize(quant);
+            midi.usePreset(DjMidi::Model::Ddj400);
+            midi.handle(0xB6, 0x1F, 0x7F);
+            midi.handle(0xB6, 0x3F, 0x7F);
+            CHECK(std::abs(dj.crossfader() - 1.0) < 1e-6);
+            midi.handle(0xB6, 0x1F, 0x00);
+            midi.handle(0xB6, 0x3F, 0x00);
+            midi.usePreset(DjMidi::Model::Flx4);
         }
         // Fremde Bibliotheken: rekordbox-XML und iTunes-Library.xml
         {

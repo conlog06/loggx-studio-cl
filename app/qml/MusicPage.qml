@@ -302,6 +302,7 @@ FocusScope {
                                         resetValue: 0; decimals: 0; suffix: " HT"
                                     }
                                     Button { text: qsTr("Ansicht einpassen"); icon.name: "fit"; onClicked: roll.zoomToFit() }
+                                    Button { text: qsTr("Akkorde und Arpeggio …"); icon.name: "piano"; onClicked: root.openChords() }
                                 }
                                 Item { Layout.fillHeight: true }
                                 Label {
@@ -436,6 +437,68 @@ FocusScope {
                     }
                 }
             }
+        }
+    }
+
+    // ---------------------------------------------- Akkorde und Arpeggios
+    function openChords() {
+        var key = app.projectKey()
+        if (key.root !== undefined) { chordRoot.currentIndex = key.root; chordMinor.currentIndex = key.minor ? 1 : 0 }
+        chordDialog.open()
+    }
+    Dialog {
+        id: chordDialog
+        title: qsTr("Akkorde und Arpeggio")
+        modal: true
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: 560
+        readonly property var steps: [1, 0.5, 1 / 3, 0.25, 0.125]
+        readonly property var settings: ({
+            root: chordRoot.currentIndex, minor: chordMinor.currentIndex === 1, progression: chordProg.currentIndex,
+            sevenths: chordSeventh.checked, beats: [2, 4, 8][chordLen.currentIndex], style: chordStyle.currentIndex,
+            step: steps[chordStep.currentIndex], octaves: chordOct.currentIndex + 1, bass: chordBass.checked, replace: chordReplace.checked })
+        readonly property bool arp: chordStyle.currentIndex >= 4
+        footer: DialogButtonBox {
+            Button { text: qsTr("Abbrechen"); DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+            Button { text: qsTr("Einfügen"); highlighted: true; onClicked: { app.insertChords(chordDialog.settings); chordDialog.close(); roll.zoomToFit() } }
+        }
+        contentItem: ColumnLayout {
+            spacing: 10
+            GridLayout {
+                Layout.fillWidth: true
+                columns: 4
+                columnSpacing: 10
+                rowSpacing: 8
+                Label { text: qsTr("Tonart") }
+                ComboBox { id: chordRoot; Layout.fillWidth: true; model: ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "H"] }
+                ComboBox { id: chordMinor; Layout.fillWidth: true; Layout.columnSpan: 2; model: [qsTr("Dur"), qsTr("Moll")] }
+                Label { text: qsTr("Folge") }
+                ComboBox { id: chordProg; Layout.fillWidth: true; Layout.columnSpan: 3; model: app.chordPresets() }
+                Label { text: qsTr("Spielweise") }
+                ComboBox { id: chordStyle; Layout.fillWidth: true
+                           model: [qsTr("Gehalten"), qsTr("Viertel"), qsTr("Offbeat"), qsTr("Angeschlagen (Gitarre)"), qsTr("Arpeggio hoch"), qsTr("Arpeggio runter"), qsTr("Arpeggio hoch und runter"), qsTr("Arpeggio gemischt")] }
+                Label { text: qsTr("Je Akkord") }
+                ComboBox { id: chordLen; Layout.fillWidth: true; currentIndex: 1; model: [qsTr("2 Schläge"), qsTr("4 Schläge"), qsTr("8 Schläge")] }
+                Label { text: qsTr("Schritte"); enabled: chordDialog.arp }
+                ComboBox { id: chordStep; Layout.fillWidth: true; enabled: chordDialog.arp; currentIndex: 1; model: ["1/4", "1/8", qsTr("1/8 Triole"), "1/16", "1/32"] }
+                Label { text: qsTr("Oktaven"); enabled: chordDialog.arp }
+                ComboBox { id: chordOct; Layout.fillWidth: true; enabled: chordDialog.arp; model: ["1", "2", "3"] }
+            }
+            RowLayout {
+                spacing: 14
+                CheckBox { id: chordSeventh; text: qsTr("Septakkorde") }
+                CheckBox { id: chordBass; text: qsTr("Basston dazu"); checked: true }
+                CheckBox { id: chordReplace; text: qsTr("Vorhandene Noten ersetzen"); checked: true }
+            }
+            Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; font.pixelSize: 18; font.bold: true; text: app.chordPreview(chordDialog.settings) }
+            RowLayout {
+                visible: root.midi
+                Button { text: qsTr("Noten in Tonart schieben"); enabled: root.midi; onClicked: app.snapNotesToKey(chordRoot.currentIndex, chordMinor.currentIndex === 1) }
+                Button { text: qsTr("Vorhandene Akkorde → Arpeggio"); enabled: root.midi && chordDialog.arp; onClicked: { app.arpeggiateSelected(chordStyle.currentIndex, chordDialog.settings.step, chordDialog.settings.octaves); chordDialog.close() } }
+            }
+            Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.faint; font.pixelSize: Theme.smallFont
+                    text: root.midi ? qsTr("Füllt den ausgewählten MIDI-Clip. Tempo kommt vom Projekt.") : qsTr("Kein MIDI-Clip ausgewählt: am Abspielkopf entsteht ein neuer.") }
         }
     }
 }

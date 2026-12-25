@@ -56,6 +56,8 @@ ApplicationWindow {
         else if (showDialog === "shorts") shortsDialog.open()
         else if (showDialog === "capture") captureDialog.open()
         else if (showDialog === "sticker") stickerDialog.open()
+        else if (showDialog === "speech") speechDialog.open()
+        else if (showDialog === "chords") musicPage.openChords()
     }
     // Aus dem DJ-Bereich: Track im Musik-Editor öffnen
     Connections {
@@ -436,6 +438,54 @@ ApplicationWindow {
                 wrapMode: Text.WordWrap
                 color: Theme.dim
                 text: qsTr("Zum Beenden LXStudio wieder öffnen und „Stopp“ drücken. Bildschirm, Webcam und Ton landen auf eigenen Spuren am Abspielkopf, die Webcam klein unten rechts. Der Ton des Computers (Spiel, Musik) wird nicht mit aufgenommen.")
+            }
+        }
+    }
+
+    // Text vorlesen
+    Dialog {
+        id: speechDialog
+        title: qsTr("Text vorlesen")
+        modal: true
+        anchors.centerIn: parent
+        width: 560
+        property var voices: []
+        readonly property string voiceId: voices.length > 0 && speechVoice.currentIndex >= 0 ? voices[speechVoice.currentIndex].id : ""
+        onAboutToShow: {
+            voices = app.speechVoiceList()
+            speechVoice.currentIndex = voices.length > 0 ? 0 : -1
+            if (app.clip.isTitle === true && app.clip.isSticker !== true) speechText.text = app.clip.text || ""
+        }
+        footer: DialogButtonBox {
+            Button { text: qsTr("Alle Titel und Untertitel"); flat: true; enabled: speechDialog.voices.length > 0 && !app.working; onClicked: if (app.speakTitles(speechDialog.voiceId, speechRate.value)) speechDialog.close() }
+            Button { text: qsTr("Abbrechen"); DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+            Button { text: qsTr("Am Abspielkopf einfügen"); highlighted: true; enabled: speechDialog.voices.length > 0 && !app.working && speechText.text.trim() !== ""
+                     onClicked: if (app.speakText(speechText.text, speechDialog.voiceId, speechRate.value)) speechDialog.close() }
+        }
+        contentItem: ColumnLayout {
+            spacing: 10
+            ScrollView {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 140
+                TextArea { id: speechText; wrapMode: TextEdit.Wrap; placeholderText: qsTr("Text eingeben …") }
+            }
+            RowLayout {
+                Label { text: qsTr("Stimme") }
+                ComboBox { id: speechVoice; Layout.fillWidth: true; textRole: "name"; model: speechDialog.voices }
+            }
+            RowLayout {
+                Label { text: qsTr("Tempo") }
+                Slider { id: speechRate; Layout.fillWidth: true; from: 0.6; to: 1.8; value: 1.0 }
+                Label { text: speechRate.value.toFixed(2) + "×"; Layout.preferredWidth: 44 }
+            }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                color: speechDialog.voices.length > 0 ? Theme.faint : Theme.danger
+                font.pixelSize: Theme.smallFont
+                text: speechDialog.voices.length > 0
+                      ? qsTr("Nutzt die Stimmen deines Systems, ganz ohne Internet. Weitere Stimmen: Windows-Einstellungen → Zeit und Sprache → Sprachausgabe, Mac: Bedienungshilfen → Gesprochene Inhalte.")
+                      : qsTr("Keine Stimme gefunden. Bitte in den Systemeinstellungen eine Sprachausgabe-Stimme installieren.")
             }
         }
     }
@@ -1042,6 +1092,7 @@ ApplicationWindow {
             onShortsRequested: shortsDialog.open()
             onCaptureRequested: captureDialog.open()
             onStickersRequested: stickerDialog.open()
+            onSpeechRequested: speechDialog.open()
             onOpenPage: function (p) { window.page = p }
         }
         ColorPage {}

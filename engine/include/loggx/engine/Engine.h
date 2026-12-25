@@ -373,6 +373,15 @@ KeyInfo detectKeyFromSamples(const float* mono, std::size_t count, int sampleRat
 // "a-Moll", "Fis-Dur" …
 std::string keyName(int tonic, bool minor);
 
+// ---- Hochskalieren: KI (Real-ESRGAN, offline) oder schnell (Skalieren + Schärfen)
+void setUpscaleModel(const void* data, std::size_t size);   // ONNX-Datei im Speicher
+bool upscaleAiAvailable();
+bool upscaleImage(const std::vector<std::uint8_t>& rgba, int w, int h, int outW, int outH, bool ai, std::vector<std::uint8_t>& out,
+                  std::string* error = nullptr, const std::function<bool(double)>& progress = {});
+// Quellbereich [from, to) samt Ton als neue MP4-Datei; progress(Anteil, Restsekunden), false = abbrechen
+bool upscaleVideo(const MediaAsset& asset, TimeUs from, TimeUs to, int outW, int outH, bool ai, const std::string& path,
+                  std::string* error = nullptr, const std::function<bool(double, double)>& progress = {});
+
 // ---- Stimme entfernen / isolieren (ohne KI): trennt, was in der Mitte des
 // Stereobilds liegt und klingt wie Gesang, vom Rest. Instrumental + Gesang
 // ergeben zusammen wieder genau das Original.

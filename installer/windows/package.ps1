@@ -47,6 +47,7 @@ New-Item -ItemType Directory -Force -Path $licenses | Out-Null
 Get-ChildItem (Join-Path $VcpkgInstalled "share") -Directory |
     Where-Object { $_.Name -notlike "vcpkg-*" -and (Test-Path (Join-Path $_.FullName "copyright")) } |
     ForEach-Object { Copy-Item (Join-Path $_.FullName "copyright") (Join-Path $licenses "$($_.Name).txt") }
+Copy-Item app\resources\models\LICENSE-Real-ESRGAN.txt $licenses
 foreach ($f in @("LICENSE.LGPLv3", "LICENSE.GPL3", "LICENSE.GPL3-EXCEPT")) {
     $src = Join-Path $QtDir "..\..\Licenses\$f"
     if (Test-Path $src) { Copy-Item $src (Join-Path $licenses "Qt-$f.txt") }

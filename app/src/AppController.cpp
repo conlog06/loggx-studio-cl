@@ -44,6 +44,10 @@ const char* kindId(ClipKind k) {
 
 AppController::AppController(QObject* parent)
     : QObject(parent), m_project(Project::createDefault()), m_mixerDevice(&m_mixer), m_liveDevice(&m_live) {
+    if (QFile model(QStringLiteral(":/models/realesr-general-x4v3.onnx")); !upscaleAiAvailable() && model.open(QIODevice::ReadOnly)) {
+        const QByteArray data = model.readAll();
+        setUpscaleModel(data.constData(), static_cast<std::size_t>(data.size()));
+    }
     connect(&m_preview, &PreviewWorker::frameReady, this, &AppController::frameReady);
     connect(&m_preview, &PreviewWorker::renderTime, this, [this](double ms) {
         m_previewMs = m_previewMs <= 0 ? ms : m_previewMs * 0.8 + ms * 0.2;
@@ -838,6 +842,7 @@ QVariantMap AppController::clip() const {
     m[QStringLiteral("isVideo")] = track->kind == TrackKind::Video;
     m[QStringLiteral("isTitle")] = c->kind == ClipKind::Title;
     m[QStringLiteral("isMidi")] = c->kind == ClipKind::Midi;
+    if (const MediaAsset* pic = c->kind == ClipKind::Media ? m_project.findAsset(c->assetId) : nullptr) m[QStringLiteral("hasPicture")] = pic->hasVideo;
     m[QStringLiteral("isGroup")] = c->kind == ClipKind::Compound;
     m[QStringLiteral("isSticker")] = c->kind == ClipKind::Title && !c->title.sticker.empty();
     m[QStringLiteral("isMedia")] = c->kind == ClipKind::Media;

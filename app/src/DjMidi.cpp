@@ -30,7 +30,12 @@ const double kBeatJumpPads[8] = {-1, 1, -2, 2, -4, 4, -8, 8};
 const double kLoopPads[8] = {0.25, 0.5, 1, 2, 4, 8, 16, 32};
 const double kTempoRanges[4] = {6, 10, 16, 25};
 
-bool isFlx4Name(const QString& name) { return name.contains(QLatin1String("DDJ-FLX4"), Qt::CaseInsensitive); }
+DjMidi::Model modelOf(const QString& name) {
+    if (name.contains(QLatin1String("DDJ-FLX4"), Qt::CaseInsensitive)) return DjMidi::Model::Flx4;
+    if (name.contains(QLatin1String("DDJ-400"), Qt::CaseInsensitive)) return DjMidi::Model::Ddj400;
+    if (name.contains(QLatin1String("DDJ-FLX6"), Qt::CaseInsensitive)) return DjMidi::Model::Flx6;   // auch FLX6-GT
+    return DjMidi::Model::None;
+}
 
 // Gemeinsamer Teil des Portnamens (z. B. „DDJ-FLX4 MIDI 1“ ↔ „DDJ-FLX4“)
 QString portKey(QString name) {
@@ -80,7 +85,12 @@ bool DjMidi::available() {
 
 QString DjMidi::preset() const {
     if (!m_connected) return {};
-    return m_flx4 ? QStringLiteral("Pioneer DDJ-FLX4") : tr("Eigene Zuordnung (MIDI-Learn)");
+    switch (m_model) {
+        case Model::Flx4: return QStringLiteral("Pioneer DDJ-FLX4");
+        case Model::Ddj400: return QStringLiteral("Pioneer DDJ-400");
+        case Model::Flx6: return QStringLiteral("Pioneer DDJ-FLX6");
+        default: return tr("Eigene Zuordnung (MIDI-Learn)");
+    }
 }
 
 void DjMidi::setEnabled(bool on) {
@@ -126,7 +136,7 @@ void DjMidi::refresh() {
             return;
         }
     for (const QString& p : m_ports)
-        if (isFlx4Name(p)) {
+        if (modelOf(p) != Model::None) {
             connectPort(p);
             return;
         }
@@ -175,13 +185,11 @@ bool DjMidi::connectPort(const QString& name) {
 #endif
     m_device = name;
     m_connected = true;
-    m_flx4 = isFlx4Name(name);
+    m_model = modelOf(name);
     m_ledState.clear();
     QSettings().setValue(QStringLiteral("controller/port"), name);
-    if (m_flx4) {
-        sendKeepAlive();   // fragt zugleich die Reglerstellungen ab
-        m_keepAlive.start(200);
-    }
+    sendGreeting();
+    if (m_model == Model::Flx4) m_keepAlive.start(200);
     m_leds.start(50);
     emit stateChanged();
     return true;
@@ -223,6 +231,13 @@ void DjMidi::send(std::vector<unsigned char> msg) {
 
 void DjMidi::sendKeepAlive() { send(std::vector<unsigned char>(std::begin(kKeepAlive), std::end(kKeepAlive))); }
 
+// Beim Verbinden: Gerät nach allen Reglerstellungen fragen
+void DjMidi::sendGreeting() {
+    if (m_model == Model::Flx4) sendKeepAlive();   // fragt sie zugleich ab
+    if (m_model == Model::Ddj400) send({0xF0, 0x00, 0x40, 0x05, 0x00, 0x00, 0x02, 0x06, 0x00, 0x03, 0x01, 0xF7});
+    if (m_model == Model::Flx6) send({0xF0, 0x00, 0x20, 0x7F, 0x03, 0x01, 0xF7});
+}
+
 // ------------------------------------------------------------ Eingang
 
 void DjMidi::handle(int status, int d1, int d2) {
@@ -258,7 +273,8 @@ void DjMidi::handle(int status, int d1, int d2) {
         runAction(m.action, m.deck, d2 / 127.0, button ? d2 > 0 : d2 > 63, rel);
         return;
     }
-    if (m_flx4) handleFlx4(status, d1, d2);
+    if (m_model == Model::Flx6 && !translateFlx6(status, d1, d2)) return;
+    if (m_model != Model::None) handlePioneer(status, d1, d2);
 }
 
 void DjMidi::runAction(const QString& a, int deck, double v, bool press, int relative) {
@@ -298,7 +314,55 @@ void DjMidi::runAction(const QString& a, int deck, double v, bool press, int rel
     } else if (a == QLatin1String("fx")) { if (press) dj.setFxOn(!dj.fxOn()); }
 }
 
-bool DjMidi::handleFlx4(int status, int d1, int d2) {
+// DDJ-FLX6: gleiche Grundnummern wie der FLX4, aber vier Kanäle, andere
+// Beat-FX-Tasten und einige umbelegte Tasten (am echten Gerät gemessen,
+// Quelle: github.com/jrasko/DDJ-FLX6-Mixxx-mapping). LXStudio hat zwei Decks:
+// Deck 3/4 und deren Kanalzüge bleiben unbelegt.
+bool DjMidi::translateFlx6(int& status, int& d1, int d2) {
+    const int type = status & 0xF0, ch = status & 0x0F;
+    if (ch == 2 || ch == 3 || ch >= 11) return false;
+    if (type == kCc && ch == 4) {   // drei Beat-FX-Regler → Level/Depth
+        if (d1 == 0x04 || d1 == 0x06) d1 = 0x02;
+        return d1 == 0x02;
+    }
+    if (type == kCc && ch == 5) return false;   // Merge FX
+    if (type != kNote) return true;
+    if (ch <= 1) {
+        switch (d1) {
+        case 0x3D:   // CUE/LOOP MEMORY: nächsten freien Hot Cue setzen
+        case 0x3E: { // mit Shift: letzten löschen
+            if (d2 == 0) return false;
+            int free = -1, last = -1;
+            for (int i = 0; i < 8; ++i) {
+                if (m_dj->mixer().hotCue(ch, i) >= 0) last = i;
+                else if (free < 0) free = i;
+            }
+            if (d1 == 0x3D && free >= 0) m_dj->hotCue(ch, free);
+            if (d1 == 0x3E && last >= 0) m_dj->clearHotCue(ch, last);
+            return false;
+        }
+        case 0x5D: d1 = 0x68; return true;   // Shift + Sync: Quantize
+        case 0x77: d1 = 0x4E; return true;   // Shift + Loop Out
+        case 0x68: case 0x47: case 0x3C: return false;
+        default: return true;
+        }
+    }
+    if (ch == 6) return d1 == 0x46 || d1 == 0x47;   // LOAD 1/2
+    if (ch == 4 || ch == 5) {
+        switch (d1) {
+        case 0x06: d1 = 0x4A; return true;              // BEAT ◀ ▶
+        case 0x07: d1 = 0x4B; return true;
+        case 0x48: case 0x49: d1 = 0x47; return true;   // drei ON/OFF-Tasten
+        case 0x1C: d1 = 0x10; return true;              // Ziel: Kanal 1 / 2 / Master
+        case 0x1D: d1 = 0x11; return true;
+        case 0x47: case 0x43: case 0x63: case 0x14: return true;
+        default: return false;
+        }
+    }
+    return true;
+}
+
+bool DjMidi::handlePioneer(int status, int d1, int d2) {
     DjController& dj = *m_dj;
     DjMixer& mx = dj.mixer();
     const int type = status & 0xF0, ch = status & 0x0F;
@@ -331,7 +395,8 @@ bool DjMidi::handleFlx4(int status, int d1, int d2) {
         if (fine(0x0B, v)) { dj.setEq(deck, 1, eqValue(v)); return true; }
         if (fine(0x0F, v)) { dj.setEq(deck, 0, eqValue(v)); return true; }
         if (fine(0x13, v)) { dj.setFader(deck, v); return true; }
-        const int ticks = d2 - 64;
+        // Das große Jog-Rad des FLX6 meldet zehnmal so viele Schritte je Umdrehung
+        const double ticks = (d2 - 64) * (m_model == Model::Flx6 ? 0.1 : 1.0);
         if (d1 == 0x22 || d1 == 0x21 || d1 == 0x23) {
             // Jog: oben berührt = Scratchen, sonst Bend (läuft) bzw. Suchen (steht)
             if (d1 == 0x22 && mx.scratching(deck)) dj.jogScratch(deck, ticks * kJogSecondsPerTick);
@@ -502,7 +567,7 @@ bool DjMidi::handleFlx4(int status, int d1, int d2) {
 // ------------------------------------------------------------ LEDs
 
 void DjMidi::updateLeds(bool force) {
-    if (!m_flx4 || (!m_connected && !m_hook)) return;
+    if (m_model == Model::None || (!m_connected && !m_hook)) return;
     DjMixer& mx = m_dj->mixer();
     auto led = [&](int status, int d1, int value) {
         const int key = (status << 8) | d1;

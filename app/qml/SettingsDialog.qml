@@ -441,7 +441,7 @@ Dialog {
                                 }
                                 Label {
                                     text: djmidi.connected ? qsTr("Zuordnung: %1").arg(djmidi.preset)
-                                        : qsTr("Pioneer DDJ-FLX4 wird beim Einstecken automatisch erkannt. Andere Controller: unten verbinden und per MIDI-Learn zuordnen.")
+                                        : qsTr("Pioneer DDJ-FLX4, DDJ-400 und DDJ-FLX6 werden beim Einstecken automatisch erkannt. Andere Controller: unten verbinden und per MIDI-Learn zuordnen.")
                                     color: Theme.faint
                                     font.pixelSize: 11
                                     wrapMode: Text.WordWrap
@@ -681,7 +681,7 @@ Dialog {
                     Layout.fillWidth: true
                     wrapMode: Text.WordWrap
                     color: Theme.dim
-                    text: qsTr("Video schneiden, Musik machen und auflegen – in einer App. Bibliotheken: FFmpeg, Qt, Rubber Band, RtMidi, ONNX Runtime, pocketfft. MIDI-Nummern des DDJ-FLX4 aus der Zuordnung des freien DJ-Programms Mixxx.")
+                    text: qsTr("Video schneiden, Musik machen und auflegen – in einer App. Bibliotheken: FFmpeg, Qt, Rubber Band, RtMidi, ONNX Runtime, pocketfft. Hochskalieren: Real-ESRGAN (BSD-3-Clause, © 2021 Xintao Wang). MIDI-Nummern von DDJ-FLX4 und DDJ-400 aus den Zuordnungen des freien DJ-Programms Mixxx, DDJ-FLX6 aus der Mixxx-Zuordnung von jrasko.")
                 }
                 Item { Layout.fillHeight: true }
             }

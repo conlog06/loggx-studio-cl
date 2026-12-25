@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(LoggXStudio VERSION 0.22.0 LANGUAGES C CXX)
+project(LoggXStudio VERSION 0.23.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -77,7 +77,7 @@ else()
   target_compile_options(monocypher PRIVATE -w)
 endif()
 
-add_library(loggx_core STATIC core/src/Project.cpp core/src/Midi.cpp core/src/License.cpp)
+add_library(loggx_core STATIC core/src/Project.cpp core/src/Midi.cpp core/src/License.cpp core/src/Harmony.cpp)
 target_include_directories(loggx_core PUBLIC core/include)
 target_link_libraries(loggx_core PRIVATE nlohmann_json::nlohmann_json monocypher)
 
@@ -127,6 +127,7 @@ add_library(loggx_engine STATIC
   engine/src/VoiceEnhance.cpp
   engine/src/Highlights.cpp
   engine/src/MotionFlow.cpp
+  engine/src/Upscale.cpp
   engine/src/Mastering.cpp
   engine/src/MaskTracking.cpp
   engine/src/Reframe.cpp

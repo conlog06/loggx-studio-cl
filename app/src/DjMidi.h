@@ -1,5 +1,5 @@
-// DJ-Controller über MIDI: eingebaute Zuordnung für den Pioneer DDJ-FLX4
-// (wird automatisch erkannt, mit LEDs und Keep-alive) und „MIDI-Learn“ für
+// DJ-Controller über MIDI: eingebaute Zuordnung für Pioneer DDJ-FLX4,
+// DDJ-400 und DDJ-FLX6 (werden automatisch erkannt, mit LEDs) und „MIDI-Learn“ für
 // beliebige andere Controller. Für QML als „djmidi“ verfügbar.
 #pragma once
 
@@ -59,7 +59,8 @@ public:
     // Eine MIDI-Nachricht verarbeiten (Haupt-Thread). Öffentlich für Tests.
     void handle(int status, int data1, int data2);
     // Für Tests: Zuordnung erzwingen und ausgehende Nachrichten mitlesen
-    void usePreset(bool flx4) { m_flx4 = flx4; }
+    enum class Model { None, Flx4, Ddj400, Flx6 };
+    void usePreset(Model model) { m_model = model; }
     void setOutputHook(std::function<void(const std::vector<unsigned char>&)> hook) { m_hook = std::move(hook); }
     void updateLeds(bool force = false);
 
@@ -78,7 +79,10 @@ private:
     struct Io;
     void send(std::vector<unsigned char> msg);
     void sendKeepAlive();
-    bool handleFlx4(int status, int d1, int d2);
+    bool handlePioneer(int status, int d1, int d2);
+    // Nachrichten des FLX6 in die Nummern des FLX4 übersetzen; false = nicht belegt
+    bool translateFlx6(int& status, int& d1, int d2);
+    void sendGreeting();
     void runAction(const QString& action, int deck, double value, bool press, int relative);
     void loadMappings();
     void saveMappings() const;
@@ -89,7 +93,8 @@ private:
     QStringList m_ports;
     QString m_device, m_lastMessage, m_learnAction;
     int m_learnDeck = 0;
-    bool m_connected = false, m_enabled = true, m_invertTempo = false, m_flx4 = false;
+    bool m_connected = false, m_enabled = true, m_invertTempo = false;
+    Model m_model = Model::None;
     std::array<bool, 2> m_shift{false, false};
     std::map<int, int> m_msb;                 // (status<<8 | data1) → letztes MSB (14-Bit-Regler)
     std::map<int, int> m_ledState;            // zuletzt gesendeter LED-Zustand

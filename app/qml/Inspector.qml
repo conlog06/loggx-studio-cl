@@ -344,6 +344,27 @@ Rectangle {
                 }
             }
 
+            Section {
+                Layout.fillWidth: true
+                title: qsTr("Hochskalieren")
+                visible: root.hasClip && root.clip.hasPicture === true
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+                    ComboBox { id: upMode; Layout.fillWidth: true; model: [qsTr("KI (gründlich, dauert)"), qsTr("Schnell")]; currentIndex: app.upscaleAi() ? 0 : 1 }
+                    ComboBox { id: upFactor; Layout.preferredWidth: 64; model: ["2×", "4×"] }
+                    Button { text: qsTr("Los"); enabled: !app.working; onClicked: app.upscaleSelected(upFactor.currentIndex === 0 ? 2 : 4, upMode.currentIndex === 0) }
+                }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    color: Theme.faint
+                    font.pixelSize: Theme.smallFont
+                    visible: upMode.currentIndex === 0
+                    text: qsTr("Ideal für Fotos, alte und kleine Videos. Rechnet auf dem Prozessor: Videos brauchen je Bild Sekunden – die Restzeit steht unten.")
+                }
+            }
+
             // ------------------------------------------ Tonart & Tempo
             Section {
                 Layout.fillWidth: true

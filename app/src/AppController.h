@@ -330,6 +330,19 @@ public:
     int selectionCount() const { return static_cast<int>(selection().size()); }
     Q_INVOKABLE bool groupSelected();
     Q_INVOKABLE bool ungroupSelected();
+    // Hochskalieren (KI oder schnell), Vorlesen mit Systemstimmen
+    Q_INVOKABLE bool upscaleAi() const;
+    Q_INVOKABLE bool upscaleSelected(int factor, bool ai);
+    Q_INVOKABLE QVariantList speechVoiceList() const;
+    Q_INVOKABLE bool speakText(const QString& text, const QString& voice, double rate);
+    Q_INVOKABLE bool speakTitles(const QString& voice, double rate);
+    // Akkorde: settings = root, minor, progression, sevenths, beats, style, step, octaves, octave, bass, replace
+    Q_INVOKABLE QStringList chordPresets() const;
+    Q_INVOKABLE QString chordPreview(const QVariantMap& settings) const;
+    Q_INVOKABLE QVariantMap projectKey() const;
+    Q_INVOKABLE bool insertChords(const QVariantMap& settings);
+    Q_INVOKABLE bool arpeggiateSelected(int style, double stepBeats, int octaves);
+    Q_INVOKABLE bool snapNotesToKey(int root, bool minor);
     // Sticker und Emojis: Bewegung 0 keine, 1 Pop, 2 Wackeln, 3 Pulsieren, 4 Schweben, 5 Drehen
     Q_INVOKABLE QStringList stickers() const;
     Q_INVOKABLE QString stickerPreview(const QString& name, int size) const;   // PNG als data:-Adresse
@@ -642,6 +655,8 @@ private:
     bool m_dirty = false;
     QString m_selected;
     QStringList m_extraSelected;
+    QString createdFolder(const QString& suffix, bool audio) const;
+    bool speakParts(const std::vector<std::pair<loggx::TimeUs, QString>>& parts, const QString& voice, double rate);
     bool cutTextRanges(const std::vector<loggx::TimeRange>& ranges, const QString& what);
     QVariantList m_highlights;
     QString m_masteringReference;

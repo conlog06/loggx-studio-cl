@@ -2,7 +2,7 @@
 
 Videoschnitt, Musikbearbeitung und Auflegen in einem Programm – für macOS und Windows 11 (Linux läuft ebenfalls). (Bis 0.6 hieß das Programm „LoggX Studio“; Projekte, Einstellungen und die DJ-Bibliothek bleiben erhalten.)
 
-Dieses Repository enthält die **MVP-Vorschau 0.22**: Schneiden per Text, Shorts aus den besten Stellen, Sprache verbessern, Multicam nach Sprecher, Mastering wie ein Referenz-Track, Proxys für 4K/8K, DJ-Live-Streaming und Video-DJ, Untertitel übersetzen; davor (0.21): Pausen und „äh“ automatisch rausschneiden, Auto-Ducking, Mikrofon-Latenzausgleich, alle Effekte und Übergänge auf der Grafikkarte über Metal/DirectX 12/Vulkan, HDR aus echtem HDR-Material (PQ/HLG), HLS-Streams (.m3u8) und M3U-Playlists, DJ mit wechselndem Tempo und Mix-Aufnahme mit Tracklist; dazu automatische Untertitel (Whisper, offline), Rechnen auf der Grafikkarte (OpenGL-Effekte, Hardware-Dekodierung), Auto-Reframe „Alles zeigen“ mit unscharfem Hintergrund, Vorlagen-Marktplatz, KI-Stems mit HTDemucs v4, flüssigere DJ-Übergänge mit Auto-Mix und Takt-Wellenformen wie rekordbox, KI-Freistellung, AV1-Videos, Performance-Pads wie bei rekordbox (Pad FX, Stems am FLX4), HDR-Export (HLG), AV1-Export, Masken-Tracking, KI-Freistellung, Auto-Reframe, Multicam, RAW-Fotos, Audio-Plugins (CLAP/VST3/AU), Vorlagen-Pakete, Mastering-Assistent, Auto-Update; DJ als eigener Modus mit **Pioneer DDJ-FLX4** und MIDI-Learn, Sampler, Key Shift/Key Sync, neue Tempo-Erkennung, Einstellungen, Rechtsklick-Menüs, außerdem Startbildschirm, neues Design, Video- **und reine Musikprojekte**, Übergänge, Beat-Erkennung, Aufnahme per Tastatur oder MIDI-Keyboard, Audio-/Stem-/MIDI-Export und ein Lizenzsystem mit Admin-Bereich. Fertig ist das Produkt noch nicht (siehe „Was noch fehlt“).
+Dieses Repository enthält die **MVP-Vorschau 0.23**: Bildschirm- und Webcam-Aufnahme, Stabilisieren, Tempo-Rampen und flüssige Zeitlupe, Sticker und Emojis, zusammengefasste Clips, Text vorlesen, KI-Hochskalieren, Akkord-Helfer, Export-Warteschlange, DDJ-400 und DDJ-FLX6; davor (0.22): Schneiden per Text, Shorts aus den besten Stellen, Sprache verbessern, Multicam nach Sprecher, Mastering wie ein Referenz-Track, Proxys für 4K/8K, DJ-Live-Streaming und Video-DJ, Untertitel übersetzen; (0.21): Pausen und „äh“ automatisch rausschneiden, Auto-Ducking, Mikrofon-Latenzausgleich, alle Effekte und Übergänge auf der Grafikkarte über Metal/DirectX 12/Vulkan, HDR aus echtem HDR-Material (PQ/HLG), HLS-Streams (.m3u8) und M3U-Playlists, DJ mit wechselndem Tempo und Mix-Aufnahme mit Tracklist; dazu automatische Untertitel (Whisper, offline), Rechnen auf der Grafikkarte (OpenGL-Effekte, Hardware-Dekodierung), Auto-Reframe „Alles zeigen“ mit unscharfem Hintergrund, Vorlagen-Marktplatz, KI-Stems mit HTDemucs v4, flüssigere DJ-Übergänge mit Auto-Mix und Takt-Wellenformen wie rekordbox, KI-Freistellung, AV1-Videos, Performance-Pads wie bei rekordbox (Pad FX, Stems am FLX4), HDR-Export (HLG), AV1-Export, Masken-Tracking, KI-Freistellung, Auto-Reframe, Multicam, RAW-Fotos, Audio-Plugins (CLAP/VST3/AU), Vorlagen-Pakete, Mastering-Assistent, Auto-Update; DJ als eigener Modus mit **Pioneer DDJ-FLX4** und MIDI-Learn, Sampler, Key Shift/Key Sync, neue Tempo-Erkennung, Einstellungen, Rechtsklick-Menüs, außerdem Startbildschirm, neues Design, Video- **und reine Musikprojekte**, Übergänge, Beat-Erkennung, Aufnahme per Tastatur oder MIDI-Keyboard, Audio-/Stem-/MIDI-Export und ein Lizenzsystem mit Admin-Bereich. Fertig ist das Produkt noch nicht (siehe „Was noch fehlt“).
 
 ![Startbildschirm](docs/start.png)
 
@@ -126,6 +126,28 @@ Dieses Repository enthält die **MVP-Vorschau 0.22**: Schneiden per Text, Shorts
 | ![Farbe](docs/farbe.png) | ![Export](docs/export.png) |
 | **Lizenz & Admin** | |
 | ![Admin](docs/admin.png) | |
+
+## Neu in 0.23
+
+**Schnitt**
+- **Aufnehmen** (Knopf „Aufnehmen“): Bildschirm, Webcam und Mikrofon zugleich, landen zusammenpassend auf eigenen Spuren (Webcam klein unten rechts). Der Ton anderer Programme wird nicht mitgeschnitten.
+- **Stabilisieren** (Inspector, Rechtsklick): misst Schwenk und Drehung und glättet sie, mit dem nötigen Zoom gegen schwarze Ränder. Rolling-Shutter-Wackeln wird nicht ausgeglichen; bis 15 Minuten je Clip.
+- **Tempo-Rampen** (Inspector): vier Kurven, Bild und Ton folgen. **Flüssige Zeitlupe** berechnet Zwischenbilder aus der Bewegung; bei sehr schnellen Bewegungen oder Verdeckungen können Schlieren entstehen.
+- **Sticker und Emojis** (Knopf „Sticker“): 22 eigene Sticker, jedes Emoji per Eingabe; Pop, Wackeln, Pulsieren, Schweben, Drehen. Emojis sehen auf Windows, Mac und Linux unterschiedlich aus (Schrift des Systems).
+- **Clips zusammenfassen**: Strg+Klick wählt mehrere Clips, Strg+G macht daraus einen (mit eigenen Effekten, Übergängen, Lautstärke), Strg+Umschalt+G löst ihn wieder auf. Bearbeitet wird der Inhalt nach dem Auflösen. Gruppen werden auf dem Prozessor gerechnet, nicht auf der Grafikkarte.
+- **Text vorlesen** (Knopf „Vorlesen“): mit den Stimmen des Systems, offline; einzelner Text oder alle Titel und Untertitel. Unter Linux muss `espeak-ng` installiert sein.
+- **Hochskalieren** (Inspector): 2× oder 4× (bis 4096 Pixel) mit KI (Real-ESRGAN, im Programm enthalten) oder schnell ohne KI. Die KI rechnet auf dem Prozessor und braucht bei Videos Sekunden je Bild – gedacht für Fotos und kurze, kleine Videos. Sie erfindet Details plausibel, stellt sie nicht wieder her.
+
+**Musik**
+- **Akkorde und Arpeggio** (Musik → MIDI-Clip): Tonart, elf Folgen (Pop, Jazz, Moll, Blues …), acht Spielweisen, Septakkorde, Basston; vorhandene Akkorde in ein Arpeggio verwandeln; Noten in die Tonart schieben.
+
+**DJ**
+- **DDJ-400** und **DDJ-FLX6** werden wie der FLX4 automatisch erkannt. Beim FLX6 sind Kanal/Deck 3 und 4, Merge FX und Jog Cutter nicht belegt (LXStudio hat zwei Decks). Beides ist nur mit simulierten Nachrichten getestet, nicht am Gerät. MIDI-Nummern: DDJ-400 aus Mixxx, FLX6 aus der am Gerät gemessenen Zuordnung github.com/jrasko/DDJ-FLX6-Mixxx-mapping.
+
+**Allgemein**
+- **Export-Warteschlange**: mehrere Größen oder ganze Projekte nacheinander exportieren.
+- **Einführung** beim ersten Start und ein **Beispielprojekt** zum Ausprobieren (Startseite).
+- **Absturzbericht**: Nach einem Absturz fragt das Programm beim nächsten Start, ob du den Bericht als GitHub-Issue öffnen willst. Es wird nichts von allein gesendet; GitHub-Issues sind öffentlich.
 
 ## Automatische Untertitel
 
@@ -285,6 +307,7 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 | MIDI-Clip anlegen | Strg+M |
 | Rückgängig / Wiederholen | Strg+Z / Strg+Umschalt+Z |
 | Clip kopieren / einfügen / duplizieren | Strg+C / Strg+V / Strg+D |
+| Clips zusammenfassen / auflösen | Strg+G / Strg+Umschalt+G (Auswahl: Strg+Klick) |
 | Einstellungen / Projekteinstellungen | Strg+, / Strg+Umschalt+, |
 | Studio ↔ DJ | Strg+Tab |
 | Clip ausschneiden | Strg+X |
@@ -296,4 +319,4 @@ Doppelklick auf eine Datei in der Medienliste legt sie am Abspielkopf in die Tim
 
 ## Lizenzen der Abhängigkeiten
 
-Vor einer Veröffentlichung zu klären: Qt (LGPL oder kommerziell), FFmpeg (LGPL; Builds mit libx264 sind GPL), Rubber Band (GPL oder kommerziell), H.264/AAC-Patentlizenzen. Für dieses Repository ist noch keine eigene Lizenz festgelegt.
+Vor einer Veröffentlichung zu klären: Qt (LGPL oder kommerziell), FFmpeg (LGPL; Builds mit libx264 sind GPL), Rubber Band (GPL oder kommerziell), H.264/AAC-Patentlizenzen. Für dieses Repository ist noch keine eigene Lizenz festgelegt. Real-ESRGAN (Modell zum Hochskalieren): BSD-3-Clause, siehe `app/resources/models/LICENSE-Real-ESRGAN.txt`.

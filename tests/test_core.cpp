@@ -4,6 +4,7 @@
 #include "check.h"
 #include "loggx/core/License.h"
 #include "loggx/core/Midi.h"
+#include "loggx/core/Harmony.h"
 #include "loggx/core/Project.h"
 #include "loggx/core/UndoStack.h"
 
@@ -144,6 +145,42 @@ void testJsonRoundTrip() {
     std::string error;
     CHECK(Project::fromJson(p.toJson(), {}, q, &error));
     CHECK(q.hdr);
+    // Akkorde, Arpeggio, Tonleiter
+    {
+        ChordSettings s;
+        s.root = 0;
+        CHECK((chordNames(s) == std::vector<std::string>{"C", "G", "Am", "F"}));
+        s.root = 9;
+        s.minor = true;
+        s.progression = 5;
+        CHECK((chordNames(s) == std::vector<std::string>{"Am", "F", "C", "G"}));
+        s.sevenths = true;
+        CHECK(chordNames(s)[0] == "Am7" && chordNames(s)[1] == "Fmaj7" && chordNames(s)[3] == "G7");
+        ChordSettings jazz;
+        jazz.progression = 4;
+        CHECK((chordNames(jazz) == std::vector<std::string>{"Dm", "G", "C", "C"}));
+        ChordSettings blues;
+        blues.progression = 9;
+        CHECK(chordNames(blues).size() == 12 && chordNames(blues)[4] == "F7");
+        s.sevenths = false;
+        for (int style = 0; style < 8; ++style) {
+            s.style = static_cast<ChordStyle>(style);
+            const auto notes = makeChords(s, 500'000, 1'000'000, 9'000'000);
+            CHECK(notes.size() >= 12);
+            for (const Note& n : notes) {
+                CHECK(n.start >= 1'000'000 && n.start + n.length <= 10'000'000 && n.pitch >= 24 && n.pitch <= 96);
+                const int d = (n.pitch - 9 + 120) % 12;   // alles aus a-Moll
+                CHECK(d == 0 || d == 2 || d == 3 || d == 5 || d == 7 || d == 8 || d == 10);
+            }
+        }
+        const std::vector<Note> held = {{60, 0, 1'000'000, 0.8}, {64, 0, 1'000'000, 0.8}, {67, 0, 1'000'000, 0.8}};
+        const auto up = arpeggiate(held, ChordStyle::ArpUp, 250'000, 1);
+        CHECK(up.size() == 4 && up[0].pitch == 60 && up[1].pitch == 64 && up[2].pitch == 67 && up[3].pitch == 60);
+        const auto ud = arpeggiate(held, ChordStyle::ArpUpDown, 200'000, 1);
+        CHECK(ud.size() == 5 && ud[2].pitch == 67 && ud[3].pitch == 64 && ud[4].pitch == 60);
+        std::vector<Note> off = {{61, 0, 1, 0.8}, {62, 0, 1, 0.8}, {66, 0, 1, 0.8}};
+        CHECK(snapToScale(off, 0, false) == 2 && off[0].pitch == 60 && off[1].pitch == 62 && off[2].pitch == 65);
+    }
     // Zusammenfassen und auflösen
     {
         Project g = Project::createDefault();
