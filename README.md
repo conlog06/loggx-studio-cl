@@ -178,7 +178,7 @@ Schnitt → **Untertitel**: LXStudio erkennt die Sprache im Ton (offline mit [wh
 Einstellungen → Allgemein → *Grafikkarte*:
 
 - **Videos auf der Grafikkarte dekodieren:** H.264, H.265/HEVC, VP9 … über VideoToolbox (Mac), D3D11VA (Windows) bzw. VAAPI (Linux) – bei 4K die größte Entlastung. Klappt es bei einem Video nicht, dekodiert automatisch die CPU.
-- **Effekte auf der Grafikkarte:** alle Effekte (Farbkorrektur, LUT, Chroma Key, Spiegeln, Verpixeln, Unschärfe, Schärfen, Glühen, RGB-Versatz, Sepia, Invertieren, Vignette, Korn), Masken, Deckkraft, alle Übergänge und das Zusammensetzen der Spuren – für Vorschau und Export. Grafik-Schnittstelle: **Metal** (Mac), **Direct3D 11** (sonst 11, Windows), **Vulkan** bzw. OpenGL (Linux). Ein Test vergleicht GPU- und CPU-Bild Pixel für Pixel.
+- **Effekte auf der Grafikkarte:** alle Effekte (Farbkorrektur, LUT, Chroma Key, Spiegeln, Verpixeln, Unschärfe, Schärfen, Glühen, RGB-Versatz, Sepia, Invertieren, Vignette, Korn), Masken, Deckkraft, alle Übergänge und das Zusammensetzen der Spuren – für Vorschau und Export. Grafik-Schnittstelle: **Metal** (Mac), **Direct3D 11** (Windows), **Vulkan** bzw. OpenGL (Linux). Ein Test vergleicht GPU- und CPU-Bild Pixel für Pixel.
 - Nur ein Software-Renderer vorhanden (VM, Remote-Desktop)? Dann bleibt die Option aus – die CPU ist dort schneller.
 
 ## Schneiden per Text und Shorts
