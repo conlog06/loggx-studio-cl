@@ -55,6 +55,7 @@ public:
     bool saveReplay(const std::string& path, std::string* error = nullptr);
 
 private:
+    bool openHere(const LiveSettings& settings, std::string* error);
     struct Impl;
     std::unique_ptr<Impl> d;
 };

@@ -6,6 +6,7 @@
 #endif
 #include <windows.h>
 #include <dbghelp.h>
+#include <objbase.h>
 
 static LONG WINAPI trace(EXCEPTION_POINTERS* e) {
     const HANDLE proc = GetCurrentProcess();
@@ -37,6 +38,8 @@ void installCrashTrace() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     SetUnhandledExceptionFilter(trace);
 }
+void enterGuiApartment() { CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED); }
 #else
+void enterGuiApartment() {}
 void installCrashTrace() { std::setvbuf(stdout, nullptr, _IOLBF, 0); }
 #endif

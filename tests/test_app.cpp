@@ -68,6 +68,7 @@ bool waitFor(Pred pred, int ms) {
 }  // namespace
 
 void installCrashTrace();
+void enterGuiApartment();
 
 int main(int argc, char** argv) {
     installCrashTrace();
@@ -1802,6 +1803,7 @@ int main(int argc, char** argv) {
             for (int i = 0; i < 960; ++i) peak = std::max(peak, std::abs(out[i]));
             CHECK(peak <= 0.951f && peak > 0.5f);
         }
+        enterGuiApartment();   // Windows: wie im echten Programm ist der GUI-Thread eine STA
         LiveStudio* ls = new LiveStudio(nullptr, nullptr, dir.filePath("live.json"));
         ls->changeSettings({{"width", 640}, {"height", 360}, {"fps", 30}, {"videoKbps", 1500}, {"transition", 0}, {"globalKeys", false}, {"replaySeconds", 10}});
         ls->setAudio(LiveMixer::Mic, {{"device", "-"}});
