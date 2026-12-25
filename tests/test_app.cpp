@@ -67,7 +67,10 @@ bool waitFor(Pred pred, int ms) {
 
 }  // namespace
 
+void installCrashTrace();
+
 int main(int argc, char** argv) {
+    installCrashTrace();
     if (argc > 1 && std::string(argv[1]) == "--live-probe") {   // Diagnose auf den Bau-Rechnern: TLS zu den Plattformen, Encoder
         loggx::LiveEncoder enc;
         std::string e;

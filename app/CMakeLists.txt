@@ -160,7 +160,7 @@ target_compile_definitions(loggx-studio PRIVATE LOGGX_VERSION="${PROJECT_VERSION
 
 if(LOGGX_BUILD_TESTS)
   qt_add_executable(test_app
-    ../tests/test_app.cpp
+    ../tests/test_app.cpp ../tests/crash_trace.cpp
     src/AppController.cpp src/AppController.h
     src/Workers.cpp src/Workers.h
     src/MediaCache.cpp src/MediaCache.h
@@ -189,7 +189,8 @@ if(LOGGX_BUILD_TESTS)
   target_include_directories(test_app PRIVATE src ../tests)
   target_link_libraries(test_app PRIVATE loggx_engine loggx_rtmidi Qt6::Core Qt6::Gui Qt6::Multimedia Qt6::Network)
   if(WIN32)
-    target_link_libraries(test_app PRIVATE windowsapp ole32 user32)
+    target_link_libraries(test_app PRIVATE windowsapp ole32 user32 dbghelp)
+    target_link_options(test_app PRIVATE /DEBUG)   # Namen im Absturzbericht
   endif()
   qt_add_resources(test_app "models" PREFIX "/models" BASE resources/models FILES resources/models/realesr-general-x4v3.onnx resources/models/LICENSE-Real-ESRGAN.txt)
   target_compile_definitions(test_app PRIVATE LOGGX_TEST_PLUGDIR="${CMAKE_BINARY_DIR}/testplugins")
