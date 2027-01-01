@@ -14,6 +14,7 @@
 #include <QTimer>
 
 #include "AppController.h"
+#include "Bridge.h"
 #include "GpuGl.h"
 #include "CrashReport.h"
 #include "DjController.h"
@@ -33,6 +34,15 @@ int main(int argc, char** argv) {
         if (std::string(argv[i]) == "--scan-plugins") {
             QCoreApplication core(argc, argv);
             return runPluginScanProcess(core.arguments());
+        }
+    // Dateien von YTSPConverter: läuft LXStudio schon, dorthin weitergeben und enden
+    for (int i = 1; i < argc; ++i)
+        if (std::string(argv[i]) == "--send") {
+            QCoreApplication core(argc, argv);
+            const QJsonObject message = Bridge::parseArguments(QCoreApplication::arguments());
+            if (message.isEmpty()) return 2;
+            if (Bridge::forward(message)) return 0;
+            break;
         }
     QGuiApplication app(argc, argv);
     // Interner Name bleibt (Einstellungen, Modelle, Bibliothek); angezeigt wird „LXStudio“
@@ -94,6 +104,7 @@ int main(int argc, char** argv) {
     Updater updater;
     CrashReport crash;
     LiveStudio live(&dj);
+    Bridge bridge(&controller, &dj);
     QObject::connect(&updater, &Updater::quitRequested, &app, [] { QTimer::singleShot(400, qApp, &QCoreApplication::quit); });
 
     // Aufruf: "LoggX Studio" [projekt.loggx] [--music] [--page N] [--tab N]
@@ -113,7 +124,12 @@ int main(int argc, char** argv) {
     int settingsTab = 0;
     int startTab = 0;    // Musik: 0 Noten, 1 Mixer
     const QStringList args = QGuiApplication::arguments();
-    for (int i = 1; i < args.size(); ++i) {
+    const QJsonObject sent = Bridge::parseArguments(args);
+    if (!sent.isEmpty()) {   // mit Dateien von YTSPConverter gestartet
+        startPage = sent.value(QStringLiteral("target")).toString() == QLatin1String("media") ? 0 : 6;
+        pageGiven = true;
+    }
+    for (int i = 1; sent.isEmpty() && i < args.size(); ++i) {
         if (args[i] == QLatin1String("--screenshot") && i + 1 < args.size())
             screenshot = args[++i];
         else if (args[i] == QLatin1String("--screenshot-delay") && i + 1 < args.size())
@@ -175,6 +191,7 @@ int main(int argc, char** argv) {
     engine.rootContext()->setContextProperty(QStringLiteral("updater"), &updater);
     engine.rootContext()->setContextProperty(QStringLiteral("live"), &live);
     engine.rootContext()->setContextProperty(QStringLiteral("crash"), &crash);
+    engine.rootContext()->setContextProperty(QStringLiteral("bridge"), &bridge);
     engine.rootContext()->setContextProperty(QStringLiteral("quietStart"), !screenshot.isEmpty());
     engine.rootContext()->setContextProperty(QStringLiteral("startPage"), startPage);
     engine.rootContext()->setContextProperty(QStringLiteral("startTab"), startTab);
@@ -186,6 +203,8 @@ int main(int argc, char** argv) {
     engine.load(mainQml);
     if (screenshot.isEmpty()) updater.checkOnStartup();   // nicht bei Tests/Bildschirmfotos
     if (engine.rootObjects().isEmpty()) return 1;
+    if (screenshot.isEmpty()) bridge.listen();
+    if (!sent.isEmpty()) QTimer::singleShot(0, &bridge, [&bridge, sent] { bridge.handle(sent); });
 
     if (!screenshot.isEmpty()) {
         auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().constFirst());

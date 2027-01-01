@@ -108,6 +108,7 @@ Rectangle {
         nameFilters: [qsTr("Musik (*.mp3 *.wav *.flac *.aiff *.aif *.m4a *.aac *.ogg *.opus *.mp4)"), qsTr("Alle Dateien (*)")]
         onAccepted: dj.importFiles(selectedFiles)
     }
+    ConverterDialog { id: converterDialog; target: "dj" }
     FolderDialog {
         id: folderDialog
         title: qsTr("Ordner mit Musik hinzufügen")
@@ -1065,6 +1066,15 @@ Rectangle {
                         }
                         Button { text: qsTr("Dateien …"); icon.name: "plus"; flat: true; onClicked: addDialog.open() }
                         Button { text: qsTr("Ordner …"); icon.name: "folder"; flat: true; onClicked: folderDialog.open() }
+                        Button {
+                            text: qsTr("Aus dem Netz …")
+                            icon.name: "import"
+                            flat: true
+                            onClicked: { converterDialog.playlist = dj.view >= 0 && dj.playlists[dj.view] ? dj.playlists[dj.view].name : ""; converterDialog.open() }
+                            ToolTip.text: qsTr("YouTube, Spotify oder SoundCloud über YTSPConverter laden")
+                            ToolTip.visible: hovered
+                            ToolTip.delay: 500
+                        }
                         Button { visible: dj.view === -2 && dj.trackCount > 0; text: qsTr("Als Playlist sichern"); flat: true; onClicked: { const i = dj.createPlaylist(qsTr("Set %1").arg(new Date().toLocaleDateString(Qt.locale(), "dd.MM.yyyy"))); const paths = []; for (let r = 0; r < dj.trackCount; ++r) paths.unshift(dj.pathAt(r)); dj.addToPlaylist(i, paths) } }
                         Item { Layout.fillWidth: true }
                         Button {

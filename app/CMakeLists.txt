@@ -25,7 +25,7 @@ qt_add_executable(loggx-studio
   src/DjController.cpp src/DjController.h
   src/DjLibraryImport.cpp
   src/DjSources.cpp
-  src/Updater.cpp src/Updater.h
+  src/Updater.cpp src/Updater.h src/Bridge.cpp src/Bridge.h
   src/DjMidi.cpp src/DjMidi.h src/DjPads.cpp src/AppControllerPlugins.cpp src/AppControllerTemplates.cpp
   src/DjWaveItem.cpp src/DjWaveItem.h
   src/DjVideo.cpp src/DjVideo.h
@@ -57,6 +57,7 @@ qt_add_resources(loggx-studio "qml"
     qml/ProjectFormatForm.qml
     qml/ProjectSettingsDialog.qml
     qml/FileDropArea.qml
+    qml/ConverterDialog.qml
     qml/PreviewBar.qml
     qml/DjPage.qml
     qml/LivePage.qml
@@ -182,7 +183,7 @@ if(LOGGX_BUILD_TESTS)
     src/DjController.cpp src/DjController.h
     src/DjLibraryImport.cpp
     src/DjSources.cpp
-    src/Updater.cpp src/Updater.h
+    src/Updater.cpp src/Updater.h src/Bridge.cpp src/Bridge.h
     src/DjMidi.cpp src/DjMidi.h src/DjPads.cpp src/AppControllerPlugins.cpp src/AppControllerTemplates.cpp
     src/MicRecorder.cpp src/MicRecorder.h
     src/MidiInput.cpp src/MidiInput.h)

@@ -42,6 +42,7 @@ ApplicationWindow {
            { page: 3, text: qsTr("Musik"), icon: "piano" },
            { page: 4, text: qsTr("Export"), icon: "export" }]
 
+    ConverterDialog { id: converterDialog; target: "media" }
     Connections {
         target: app
         function onProjectChanged() {
@@ -66,6 +67,24 @@ ApplicationWindow {
         else if (showDialog === "sticker") stickerDialog.open()
         else if (showDialog === "speech") speechDialog.open()
         else if (showDialog === "chords") musicPage.openChords()
+    }
+    // Dateien von YTSPConverter: passenden Bereich zeigen. Ein Zugang zur Sammlung
+    // wechselt nichts – er soll weder beim Auflegen noch beim Streamen stören.
+    Connections {
+        target: bridge
+        function onReceived(target) {
+            if (target === "dj" || window.liveMode) return
+            if (target === "media") {
+                if (window.djMode && (dj.deckA.playing || dj.deckB.playing)) return
+                window.setMode(0)
+                app.showStart = false
+                window.page = 0
+            } else {
+                window.setMode(1)
+            }
+            window.raise()
+            window.requestActivate()
+        }
     }
     // Aus dem DJ-Bereich: Track im Musik-Editor öffnen
     Connections {
@@ -1107,7 +1126,7 @@ ApplicationWindow {
         anchors.fill: parent
         currentIndex: window.liveMode ? 7 : window.djMode ? 6 : app.showStart ? 5 : window.page
 
-        MediaPage { onImportRequested: importDialog.open(); onMulticamRequested: multicamDialog.open(); onStreamRequested: streamDialog.open() }
+        MediaPage { onImportRequested: importDialog.open(); onConverterRequested: converterDialog.open(); onMulticamRequested: multicamDialog.open(); onStreamRequested: streamDialog.open() }
         EditPage {
             id: editPage
             leftTab: showDialog === "text" ? 1 : 0

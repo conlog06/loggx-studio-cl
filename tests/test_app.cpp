@@ -21,6 +21,7 @@
 #include "TitleRenderer.h"
 
 #include "AppController.h"
+#include "Bridge.h"
 #include "GpuGl.h"
 #include "MicRecorder.h"
 #include "ModelManager.h"
@@ -1348,6 +1349,42 @@ int main(int argc, char** argv) {
         CHECK(waitFor([&] { return done; }, 10000) && !ok && !err.isEmpty() && !QFile::exists(mm.pathFor(bad)));
     }
 
+    // ------------------------------------------------- Brücke zu YTSPConverter
+    {
+        AppController host;
+        DjController dj(&host);
+        Bridge bridge(&host, &dj);
+        const QString song = dir.filePath("stereo.wav");
+        const QString name = QStringLiteral("lxstudio-test-%1").arg(QCoreApplication::applicationPid());
+        CHECK(Bridge::parseArguments({"x", "--send", "papierkorb", song}).isEmpty());
+        CHECK(Bridge::parseArguments({"x", song}).isEmpty());
+        const QJsonObject m = Bridge::parseArguments({"x", "--send", "dj", "--playlist", "Röad Trip", song});
+        CHECK(m.value("files").toArray().size() == 1 && m.value("playlist").toString() == QStringLiteral("Röad Trip"));
+        CHECK(!Bridge::forward(m, name));   // es läuft noch keins
+        CHECK(bridge.listen(name));
+        CHECK(!Bridge(&host, &dj).listen(name));   // das erste behält den Kanal
+        for (int i = 0; i < 2; ++i) {   // doppelt gesendet: nur ein Eintrag
+            bool sent = false;
+            QThread* t = QThread::create([&] { sent = Bridge::forward(m, name); });
+            t->start();
+            CHECK(waitFor([&] { return t->isFinished(); }, 10000));
+            delete t;
+            CHECK(sent);
+        }
+        CHECK(dj.library().size() == 1 && dj.playlists().size() == 1);
+        CHECK(dj.playlists().first().toMap().value("name").toString() == QStringLiteral("Röad Trip"));
+        CHECK(dj.playlists().first().toMap().value("count").toInt() == 1);
+        CHECK(!bridge.handle({{"target", "dj"}, {"files", QJsonArray{"/gibt/es/nicht.mp3", "relativ.mp3"}}}));
+        CHECK(bridge.handle(Bridge::parseArguments({"x", "--send", "deck2", song})));
+        CHECK(waitFor([&] { return dj.deckB().value("loaded").toBool(); }, 30000));
+        CHECK(bridge.handle(Bridge::parseArguments({"x", "--send", "media", song})) && host.assets().size() == 1);
+        CHECK(bridge.downloadUrl("https://youtu.be/aqz-KE-bpKQ?t=1&x=2", "dj", "A & B") == "ytsp://add?url=https%3A%2F%2Fyoutu.be%2Faqz-KE-bpKQ%3Ft%3D1%26x%3D2&for=dj&list=A%20%26%20B");
+        CHECK(bridge.downloadUrl("https://youtube.com.evil.example/x", "dj").isEmpty());
+        CHECK(bridge.downloadUrl("file:///c:/x", "dj").isEmpty() && bridge.downloadUrl("https://youtu.be/x", "weg").isEmpty());
+        CHECK(waitFor([&] { return dj.library().first().toMap().value("analyzed").toBool(); }, 30000));
+        dj.deletePlaylist(0);
+        dj.removeTrack(song);
+    }
     // ------------------------------------------------------------- DJ
     {
         AppController host;
